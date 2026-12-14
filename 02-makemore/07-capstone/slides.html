@@ -1,270 +1,944 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN" xml:lang="zh-CN">
+<html lang="zh-CN" data-mode="deck">
 <head>
-  <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <title>Makemore 结课对照</title>
-  <style>
-    html {
-      color: #1a1a1a;
-      background-color: #fdfdfd;
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>结课对照与科学实验方法</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-muted: #f2ede3;
+    --ink: #1e2328;
+    --ink-soft: #545c65;
+    --ink-faint: #7c848d;
+    --border: #e3dccf;
+    --border-strong: #cfc5b4;
+    --accent: #244872;
+    --accent-soft: #eaf0f7;
+    --warm: #b5541a;
+    --warm-soft: #fbf1e8;
+    --code-bg: #1e242c;
+    --code-ink: #edf1f5;
+    --diagram-bg: #f9f6ee;
+    --shadow: 0 14px 36px rgba(34, 28, 18, 0.08), 0 2px 8px rgba(34, 28, 18, 0.04);
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Consolas", "PingFang SC", monospace;
+    --topbar-h: 56px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(36, 72, 114, 0.12);
+    z-index: 50;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 5.56%;
+    background: linear-gradient(90deg, var(--accent), var(--warm));
+    transition: width 0.22s ease;
+  }
+
+  /* Top bar */
+  .topbar {
+    position: fixed;
+    top: 3px;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    background: rgba(255, 253, 249, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    z-index: 40;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-meta {
+    font-size: 12px;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .brand-meta { display: none; }
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: #1c3a5d;
+    border-color: #1c3a5d;
+  }
+
+  .counter {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    padding: 0 6px;
+    min-width: 58px;
+    text-align: center;
+  }
+
+  /* Outline drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 22, 25, 0.28);
+    z-index: 44;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .outline-drawer {
+    position: fixed;
+    top: calc(var(--topbar-h) + 3px);
+    left: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.08);
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+  }
+  .outline-drawer.is-open {
+    transform: translateX(0);
+  }
+  .outline-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .outline-list {
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .outline-item {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .outline-item:hover {
+    background: var(--surface-muted);
+    color: var(--ink);
+  }
+  .outline-item.is-active {
+    background: var(--accent-soft);
+    border-color: rgba(36, 72, 114, 0.22);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .outline-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    flex-shrink: 0;
+  }
+  .outline-item.is-active .outline-num {
+    color: var(--accent);
+  }
+
+  /* Main stage */
+  .stage {
+    padding-top: calc(var(--topbar-h) + 26px);
+    padding-bottom: 84px;
+    padding-left: 20px;
+    padding-right: 20px;
+    min-height: 100vh;
+  }
+
+  /* Deck Mode */
+  html[data-mode="deck"] .stage {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  html[data-mode="deck"] .slides-container {
+    width: 100%;
+    max-width: 960px;
+  }
+  html[data-mode="deck"] .slide {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    min-height: min(74vh, 660px);
+    padding: 36px 48px 44px;
+    animation: slideFade 0.18s ease;
+  }
+  html[data-mode="deck"] .slide.is-active {
+    display: block;
+  }
+  html[data-mode="deck"] .slide-cover {
+    display: none;
+  }
+  html[data-mode="deck"] .slide-cover.is-active {
+    display: flex;
+    align-items: center;
+  }
+  html[data-mode="deck"] .slide-cover .slide-inner {
+    width: 100%;
+  }
+  @keyframes slideFade {
+    from { opacity: 0.4; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scroll Mode */
+  html[data-mode="scroll"] .deck-only {
+    display: none !important;
+  }
+  html[data-mode="scroll"] .slides-container {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  html[data-mode="scroll"] .slide {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(34, 28, 18, 0.04);
+    padding: 30px 40px 36px;
+    scroll-margin-top: calc(var(--topbar-h) + 18px);
+  }
+
+  @media (max-width: 680px) {
+    html[data-mode="deck"] .slide,
+    html[data-mode="scroll"] .slide {
+      padding: 22px 20px 26px;
+      border-radius: 12px;
     }
-    body {
-      margin: 0 auto;
-      max-width: 36em;
-      padding-left: 50px;
-      padding-right: 50px;
-      padding-top: 50px;
-      padding-bottom: 50px;
-      hyphens: auto;
-      overflow-wrap: break-word;
-      text-rendering: optimizeLegibility;
-      font-kerning: normal;
+  }
+
+  /* Slide internal layout */
+  .slide-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.02em;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cover-content {
+    padding: 28px 0 12px;
+  }
+  .cover-eyebrow {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--warm);
+    background: var(--warm-soft);
+    border: 1px solid rgba(181, 84, 26, 0.22);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+  }
+  .cover-title {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    margin: 0 0 14px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .cover-subtitle {
+    font-size: 18px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+    max-width: 680px;
+  }
+  .cover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cover-pill {
+    font-size: 12px;
+    color: var(--ink-soft);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border-radius: 6px;
+  }
+
+  /* Typography */
+  .slide-body h1 {
+    font-size: 27px;
+    line-height: 1.32;
+    margin: 0 0 16px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .slide-body h2 {
+    font-size: 21px;
+    line-height: 1.38;
+    margin: 24px 0 12px;
+    color: var(--accent);
+  }
+  .slide-body h2:first-child {
+    margin-top: 0;
+  }
+  .slide-body h3 {
+    font-size: 17px;
+    line-height: 1.45;
+    margin: 18px 0 8px;
+    color: var(--ink);
+  }
+  .slide-body h4 {
+    font-size: 15px;
+    margin: 14px 0 6px;
+    color: var(--ink-soft);
+  }
+  .slide-body p {
+    margin: 0 0 14px;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  .slide-body ul, .slide-body ol {
+    margin: 0 0 16px;
+    padding-left: 24px;
+    font-size: 16px;
+  }
+  .slide-body li {
+    margin-bottom: 6px;
+  }
+  .slide-body strong {
+    color: #11161b;
+    font-weight: 600;
+  }
+  .slide-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .slide-body a:hover {
+    color: var(--warm);
+  }
+  .slide-body code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #2c3540;
+  }
+
+  /* Callout blockquote */
+  .callout {
+    margin: 16px 0;
+    padding: 14px 18px;
+    background: var(--warm-soft);
+    border-left: 4px solid var(--warm);
+    border-radius: 0 10px 10px 0;
+    color: var(--ink);
+  }
+  .callout p:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ASCII Diagram Box */
+  .diagram-box {
+    margin: 16px 0;
+    padding: 16px 20px;
+    background: var(--diagram-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .diagram-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #26313d;
+    white-space: pre;
+  }
+  .diagram-pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Code block */
+  .code-block {
+    position: relative;
+    margin: 16px 0;
+    background: var(--code-bg);
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2e3743;
+  }
+  .code-lang {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9aa7b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 16px 20px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--code-ink);
+  }
+  .code-block pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Tables */
+  .table-wrap {
+    margin: 16px 0;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--surface);
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  thead th {
+    background: var(--surface-muted);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+  tbody tr:hover td {
+    background: #faf7f0;
+  }
+
+  .slide-rule {
+    border: none;
+    border-top: 1px dashed var(--border-strong);
+    margin: 20px 0;
+  }
+
+  /* Deck bottom navigation bar */
+  .deck-footer {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 253, 249, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 24px rgba(34, 28, 18, 0.1);
+    z-index: 35;
+  }
+  .deck-hint {
+    font-size: 12px;
+    color: var(--ink-faint);
+    padding: 0 8px;
+  }
+  @media (max-width: 640px) {
+    .deck-hint { display: none; }
+  }
+
+  @media print {
+    .topbar, .progress-track, .outline-drawer, .drawer-backdrop, .deck-footer {
+      display: none !important;
     }
-    @media (max-width: 600px) {
-      body {
-        font-size: 0.9em;
-        padding: 12px;
-      }
-      h1 {
-        font-size: 1.8em;
-      }
-    }
-    @media print {
-      html {
-        background-color: white;
-      }
-      body {
-        background-color: transparent;
-        color: black;
-        font-size: 12pt;
-      }
-      p, h2, h3 {
-        orphans: 3;
-        widows: 3;
-      }
-      h2, h3, h4 {
-        page-break-after: avoid;
-      }
-    }
-    p {
-      margin: 1em 0;
-    }
-    a {
-      color: #1a1a1a;
-    }
-    a:visited {
-      color: #1a1a1a;
-    }
-    img {
-      max-width: 100%;
-    }
-    svg {
-      height: auto;
-      max-width: 100%;
-    }
-    h1, h2, h3, h4, h5, h6 {
-      margin-top: 1.4em;
-    }
-    h5, h6 {
-      font-size: 1em;
-      font-style: italic;
-    }
-    h6 {
-      font-weight: normal;
-    }
-    ol, ul {
-      padding-left: 1.7em;
-      margin-top: 1em;
-    }
-    li > ol, li > ul {
-      margin-top: 0;
-    }
-    blockquote {
-      margin: 1em 0 1em 1.7em;
-      padding-left: 1em;
-      border-left: 2px solid #e6e6e6;
-      color: #606060;
-    }
-    code {
-      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
-      font-size: 85%;
-      margin: 0;
-      hyphens: manual;
-    }
-    pre {
-      margin: 1em 0;
-      overflow: auto;
-    }
-    pre code {
+    .stage {
       padding: 0;
-      overflow: visible;
-      overflow-wrap: normal;
     }
-    .sourceCode {
-     background-color: transparent;
-     overflow: visible;
+    .slide {
+      display: block !important;
+      box-shadow: none !important;
+      border: 1px solid #ddd !important;
+      page-break-inside: avoid;
+      margin-bottom: 18px;
     }
-    hr {
-      border: none;
-      border-top: 1px solid #1a1a1a;
-      height: 1px;
-      margin: 1em 0;
-    }
-    table {
-      margin: 1em 0;
-      border-collapse: collapse;
-      width: 100%;
-      overflow-x: auto;
-      display: block;
-      font-variant-numeric: lining-nums tabular-nums;
-    }
-    table caption {
-      margin-bottom: 0.75em;
-    }
-    tbody {
-      margin-top: 0.5em;
-      border-top: 1px solid #1a1a1a;
-      border-bottom: 1px solid #1a1a1a;
-    }
-    th {
-      border-top: 1px solid #1a1a1a;
-      padding: 0.25em 0.5em 0.25em 0.5em;
-    }
-    td {
-      padding: 0.125em 0.5em 0.25em 0.5em;
-    }
-    header {
-      margin-bottom: 4em;
-      text-align: center;
-    }
-    #TOC li {
-      list-style: none;
-    }
-    #TOC ul {
-      padding-left: 1.3em;
-    }
-    #TOC > ul {
-      padding-left: 0;
-    }
-    #TOC a:not(:hover) {
-      text-decoration: none;
-    }
-    code{white-space: pre-wrap;}
-    span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
-    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
-    /* The extra [class] is a hack that increases specificity enough to
-       override a similar rule in reveal.js */
-    ul.task-list[class]{list-style: none;}
-    ul.task-list li input[type="checkbox"] {
-      font-size: inherit;
-      width: 0.8em;
-      margin: 0 0.8em 0.2em -1.6em;
-      vertical-align: middle;
-    }
-    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
-    /* CSS for syntax highlighting */
-    html { -webkit-text-size-adjust: 100%; }
-    pre > code.sourceCode { white-space: pre; position: relative; }
-    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
-    pre > code.sourceCode > span:empty { height: 1.2em; }
-    .sourceCode { overflow: visible; }
-    code.sourceCode > span { color: inherit; text-decoration: inherit; }
-    div.sourceCode { margin: 1em 0; }
-    pre.sourceCode { margin: 0; }
-    @media screen {
-    div.sourceCode { overflow: auto; }
-    }
-    @media print {
-    pre > code.sourceCode { white-space: pre-wrap; }
-    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
-    }
-    pre.numberSource code
-      { counter-reset: source-line 0; }
-    pre.numberSource code > span
-      { position: relative; left: -4em; counter-increment: source-line; }
-    pre.numberSource code > span > a:first-child::before
-      { content: counter(source-line);
-        position: relative; left: -1em; text-align: right; vertical-align: baseline;
-        border: none; display: inline-block;
-        -webkit-touch-callout: none; -webkit-user-select: none;
-        -khtml-user-select: none; -moz-user-select: none;
-        -ms-user-select: none; user-select: none;
-        padding: 0 4px; width: 4em;
-        color: #aaaaaa;
-      }
-    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
-    div.sourceCode
-      {   }
-    @media screen {
-    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
-    }
-    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
-    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
-    code span.at { color: #7d9029; } /* Attribute */
-    code span.bn { color: #40a070; } /* BaseN */
-    code span.bu { color: #008000; } /* BuiltIn */
-    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
-    code span.ch { color: #4070a0; } /* Char */
-    code span.cn { color: #880000; } /* Constant */
-    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
-    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
-    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
-    code span.dt { color: #902000; } /* DataType */
-    code span.dv { color: #40a070; } /* DecVal */
-    code span.er { color: #ff0000; font-weight: bold; } /* Error */
-    code span.ex { } /* Extension */
-    code span.fl { color: #40a070; } /* Float */
-    code span.fu { color: #06287e; } /* Function */
-    code span.im { color: #008000; font-weight: bold; } /* Import */
-    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
-    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
-    code span.op { color: #666666; } /* Operator */
-    code span.ot { color: #007020; } /* Other */
-    code span.pp { color: #bc7a00; } /* Preprocessor */
-    code span.sc { color: #4070a0; } /* SpecialChar */
-    code span.ss { color: #bb6688; } /* SpecialString */
-    code span.st { color: #4070a0; } /* String */
-    code span.va { color: #19177c; } /* Variable */
-    code span.vs { color: #4070a0; } /* VerbatimString */
-    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
+  }
+</style>
 </head>
 <body>
-<header id="title-block-header">
-<h1 class="title">Makemore 结课对照</h1>
-</header>
-<h1 id="学习路线">学习路线</h1>
-<p><a href="#intuition">背景与问题</a> → <a
-href="#implementation">结果表检查</a> → <a
-href="#training">对照与消融</a> → <a
-href="#derivations">解释边界</a>。本课不新增模型或公式，先把已有结果整理成可复核证据。</p>
-<h1 id="intuition">第一阶段 · 为什么不能只挑最好的一次</h1>
-<p>前面各 Lab 的 NLL、样本和速度只有在 tokenizer、数据
-split、评价边界一致时才能并排。先收齐命令、配置、artifact 和
-seed；缺口径就重跑或标不可比。</p>
-<p>消融只改变一个因素，并至少保留三个设置。最好结果之外的其他设置用于暴露趋势、代价和负结果。</p>
-<h1 id="implementation">第二阶段 · 结果表检查</h1>
-<p><code>validate_comparison_rows</code> 要求 Count bigram、Neural
-bigram、MLP 三行完整且数值有限。选修未做在报告中标记，不伪造数值。</p>
-<p><code>validate_ablation_rows</code> 要求至少三个不同 setting、相同
-controlled variables、一个 independent variable 和有限 result。</p>
-<div class="sourceCode" id="cb1"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/07-capstone/check_lab07_capstone.py <span class="at">-k</span> comparison</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/07-capstone/check_lab07_capstone.py <span class="at">-k</span> ablation</span></code></pre></div>
-<h1 id="training">第三阶段 · 对照与消融</h1>
-<p>先填逐次结果，再写结论。比较参数量、train/dev/test NLL
-和时间；生成样本使用相同 seed 和数量。</p>
-<p>复用 Lab 02 或 03，选择
-context、容量或初始化等单一变量。先写控制变量和预测，再跑至少三个设置，并保留所有结果。</p>
-<h1 id="derivations">第四阶段 · 解释边界</h1>
-<p>train NLL 描述拟合，dev 用于选择，test
-只做最后报告。样本看起来更好不等于 dev
-一定更好，一次运行也不证明稳定优势。</p>
-<p>结课口头解释重点：count 到 neural 改了什么，MLP 如何利用
-context，初始化怎样改变训练动力学。选修题只在完成对应 Lab 后回答。</p>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="btn" id="outlineToggle" aria-expanded="false" aria-controls="outlineDrawer">目录</button>
+      <span class="brand-title">结课对照与科学实验方法</span>
+      <span class="brand-meta">02 · Makemore 从零构建语言模型 · Lecture 07</span>
+    </div>
+    <div class="topbar-right">
+      <span class="counter deck-only" id="topCounter">1 / 18</span>
+      <button type="button" class="btn btn-primary" id="modeToggle">切换为讲义滚动模式</button>
+    </div>
+  </header>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="outline-drawer" id="outlineDrawer" aria-label="Slide outline">
+    <div class="outline-header">
+      <span>讲义目录（18 页）</span>
+      <button type="button" class="btn" id="outlineClose">关闭</button>
+    </div>
+    <nav class="outline-list" id="outlineList">
+      <button type="button" class="outline-item is-active" data-slide="0"><span class="outline-num">01</span><span class="outline-text">结课对照与科学实验方法</span></button><button type="button" class="outline-item" data-slide="1"><span class="outline-num">02</span><span class="outline-text">今天要解决的核心问题</span></button><button type="button" class="outline-item" data-slide="2"><span class="outline-num">03</span><span class="outline-text">全景回顾：02-Makemore 的六步演化地图</span></button><button type="button" class="outline-item" data-slide="3"><span class="outline-num">04</span><span class="outline-text">一个反常的实验故事：Bigram 居然打败了 MLP？</span></button><button type="button" class="outline-item" data-slide="4"><span class="outline-num">05</span><span class="outline-text">拆穿假象：数据泄漏与两大隐形陷阱</span></button><button type="button" class="outline-item" data-slide="5"><span class="outline-num">06</span><span class="outline-text">同口径对比（Apples-to-Apples）的四条铁律</span></button><button type="button" class="outline-item" data-slide="6"><span class="outline-num">07</span><span class="outline-text">读懂分数尺：NLL 与困惑度（Perplexity）直觉</span></button><button type="button" class="outline-item" data-slide="7"><span class="outline-num">08</span><span class="outline-text">三份数据集各管什么？Train / Dev / Test 体检单</span></button><button type="button" class="outline-item" data-slide="8"><span class="outline-num">09</span><span class="outline-text">不只看 NLL：参数量、耗时与效果的三角权衡</span></button><button type="button" class="outline-item" data-slide="9"><span class="outline-num">10</span><span class="outline-text">受控消融实验（上）：为什么只改一个变量、至少测三组？</span></button><button type="button" class="outline-item" data-slide="10"><span class="outline-num">11</span><span class="outline-text">受控消融实验（下）：警惕混淆变量，保留负结果</span></button><button type="button" class="outline-item" data-slide="11"><span class="outline-num">12</span><span class="outline-text">为什么「样本看着像真名」不能替代 Dev NLL？</span></button><button type="button" class="outline-item" data-slide="12"><span class="outline-num">13</span><span class="outline-text">把实验纪律写成代码：两道自动化门禁</span></button><button type="button" class="outline-item" data-slide="13"><span class="outline-num">14</span><span class="outline-text">可复现契约：让半年后的自己也能跑出同款数字</span></button><button type="button" class="outline-item" data-slide="14"><span class="outline-num">15</span><span class="outline-text">Makemore 家族的天花板在哪里？</span></button><button type="button" class="outline-item" data-slide="15"><span class="outline-num">16</span><span class="outline-text">通往 03-Transformer：从固定树到动态自注意力</span></button><button type="button" class="outline-item" data-slide="16"><span class="outline-num">17</span><span class="outline-text">10 分钟口头自测：你能不看笔记讲清这 6 题吗？</span></button><button type="button" class="outline-item" data-slide="17"><span class="outline-num">18</span><span class="outline-text">全课核心收获与 Lab 07 导览</span></button>
+    </nav>
+  </aside>
+
+  <main class="stage">
+    <div class="slides-container" id="slidesContainer">
+      <section class="slide slide-cover is-active" id="slide-1" data-index="0"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>1 / 18</span></div><div class="slide-body"><div class="cover-content"><div class="cover-eyebrow">02 · Makemore 从零构建语言模型 · Lecture 07</div><h1 class="cover-title">结课对照与科学实验方法</h1><p class="cover-subtitle">同口径模型对比、受控消融实验与通往 Transformer 之路</p><div class="cover-meta"><span class="cover-pill">共 18 页讲义</span><span class="cover-pill">支持 幻灯片模式 / 讲义滚动模式 切换</span></div></div></div></div></section><section class="slide" id="slide-2" data-index="1"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>2 / 18</span></div><div class="slide-body"><h1>今天要解决的核心问题</h1>
+<p>前面六讲，我们从一张 <code>27 × 27</code> 的计数表，一路搭到了带 BatchNorm 的多层 WaveNet。</p>
+<p>这一讲<strong>不加新公式，也不加新网络</strong>，只死磕一个决定你是“调参侠”还是“工程师”的问题：</p>
+<blockquote class="callout"><p><strong>你怎么证明自己改出来的模型真的变好了，而不是运气好、或者不小心作弊了？</strong></p></blockquote>
+<p>在真实的机器学习研究里，“跑通模型”只占一半，“用严谨实验证明结论”占另一半。今天分四幕走完：</p>
+<ol><li><strong>全景回望</strong>：串起 01–06 讲的演化主线，看清每一步到底解决了什么痛点。</li><li><strong>公平对比</strong>：拆穿数据泄漏与挑结果陷阱，立下同口径对比的四条铁律。</li><li><strong>受控消融</strong>：学会“一次只改一个变量”，并用自动化门禁锁死实验纪律。</li><li><strong>抬头看路</strong>：看穿 Makemore 家族的结构天花板，推开 <code>03 · Transformer</code> 的大门。</li></ol></div></div></section><section class="slide" id="slide-3" data-index="2"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>3 / 18</span></div><div class="slide-body"><h1>全景回顾：02-Makemore 的六步演化地图</h1>
+<p>回头看过去六讲，没有一个模块是凭空冒出来的——<strong>每一讲都在解决上一讲暴露出来的具体瓶颈</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>01 Bigram（计数表 &amp; 单层网络）
+  │  瓶颈：只看前 1 个字符，看不到词根与音节规律
+  ▼
+02 MLP（字符向量表 + 固定窗口）
+  │  瓶颈：网络变深或初始化不好时，tanh 饱和、梯度消失
+  ▼
+03 Diagnostics（激活分布 &amp; 梯度诊断）
+  │  瓶颈：靠手动调初始化缩放太脆弱，深层激活依然容易飘
+  ▼
+04 BatchNorm（批归一化）
+  │  瓶颈：黑盒调用 loss.backward()，看不清梯度如何流回每一层
+  ▼
+05 Backprop（手写反向传播）
+  │  瓶颈：MLP 把窗口一次性拉平拼接，窗口拉长后参数暴涨
+  ▼
+06 WaveNet（分层树状融合）
+  │  瓶颈：窗口长度固定、融合路径写死，无法按内容动态找关联
+  ▼
+下一站：03 · Transformer（自注意力 Self-Attention）</code></pre></figure>
+<blockquote class="callout"><p><strong>记住这条心法</strong>：深度学习不是背诵模块名词，而是<strong>「遇到瓶颈 → 定位原因 → 设计结构 → 用数据验证」</strong>的循环。</p></blockquote></div></div></section><section class="slide" id="slide-4" data-index="3"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>4 / 18</span></div><div class="slide-body"><h1>一个反常的实验故事：Bigram 居然打败了 MLP？</h1>
+<p>先看一段发生在真实课程里的对话。同学 A 和同学 B 都在做人名生成模型，各自报出了验证集损失（NLL，越低越好）：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">汇报人</th><th style="text-align:left">模型</th><th style="text-align:center">报出的 Dev NLL</th><th style="text-align:left">表面结论</th></tr></thead><tbody><tr><td style="text-align:center">同学 A</td><td style="text-align:left">MLP（看前 3 个字）</td><td style="text-align:center"><code>2.24</code></td><td style="text-align:left">—</td></tr><tr><td style="text-align:center">同学 B</td><td style="text-align:left">Neural Bigram（只看前 1 个字）</td><td style="text-align:center"><strong><code>1.98</code></strong></td><td style="text-align:left">Bigram 居然反杀了 MLP？！</td></tr></tbody></table></div>
+<p>如果只盯着 <code>1.98 &lt; 2.24</code> 这两个数字，你会得出一个极其荒谬的结论：<em>“看 1 个字比看 3 个字更强，白学 Lecture 02 了！”</em></p>
+<p>掀开盖子一查两人的实验脚本，真相立刻水落石出：</p>
+<ul><li>同学 A 用完整 <code>32,033</code> 个名字，先按<strong>完整单词</strong>做 80/10/10 切分；</li><li>同学 B 先把所有名字拆成 22 万条字符对，再随机打乱切分——<strong>验证集里混进了训练集见过的名字！</strong></li></ul>
+<blockquote class="callout"><p><strong>教训</strong>：脱离实验条件的单个数字，<strong>不是证据，只是噪音</strong>。</p></blockquote></div></div></section><section class="slide" id="slide-5" data-index="4"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>5 / 18</span></div><div class="slide-body"><h1>拆穿假象：数据泄漏与两大隐形陷阱</h1>
+<p>同学 B 踩中的就是机器学习里最隐蔽的坑——<strong>数据泄漏（Data Leakage）</strong>。拿名字 <code>&quot;emma&quot;</code> 一眼看懂：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>❌ 错误切分（先滑窗拆成小题，再随机分）：
+   (. , e) -&gt; m   分进 train
+   (e , m) -&gt; m   分进 dev    ◀── 同一个名字的考题漏进了模拟考！
+   (m , m) -&gt; a   分进 train
+
+✅ 正确切分（先按完整名字切分，再各自滑窗）：
+   &quot;emma&quot; 整体进 train  ──►  dev 里永远不会出现 &quot;emma&quot; 的任何片段</code></pre></figure>
+<p>除了数据泄漏，还有两个常见的“无心作弊”：</p>
+<ol><li><strong>挑最好的一次（Cherry-picking）</strong>：换着跑了 10 个随机种子，只把运气最好的那一次贴进报告，把另外 9 次藏起来。</li><li><strong>评估边界不一致</strong>：一个模型把结束符 <code>.</code> 算进了平均 NLL，另一个跳过了结束符；或者词表大小不同，分数根本不在同一把尺子上。</li></ol></div></div></section><section class="slide" id="slide-6" data-index="5"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>6 / 18</span></div><div class="slide-body"><h1>同口径对比（Apples-to-Apples）的四条铁律</h1>
+<p>所谓 <strong>同口径对比（Apples-to-Apples Comparison）</strong>，就是“拿苹果比苹果，别拿苹果比橘子”——把所有候选模型拉到<strong>完全同一条起跑线</strong>上比赛：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">铁律</th><th style="text-align:left">具体要求</th><th style="text-align:left">违反的后果</th></tr></thead><tbody><tr><td style="text-align:left"><strong>1. 同一词表</strong></td><td style="text-align:left">所有模型共用完全相同的 <code>stoi / itos</code> 与边界符 <code>.</code></td><td style="text-align:left">候选类别数不同，基准 NLL 失真</td></tr><tr><td style="text-align:left"><strong>2. 同一词级切分</strong></td><td style="text-align:left">先按<strong>完整名字</strong>固定 <code>split_seed</code> 切 train/dev/test</td><td style="text-align:left">发生数据泄漏，分数虚低</td></tr><tr><td style="text-align:left"><strong>3. 同一评估边界</strong></td><td style="text-align:left">统一包含起止边界符 <code>.</code>，按预测位置求平均 NLL</td><td style="text-align:left">长词短词权重不一，无法横向比较</td></tr><tr><td style="text-align:left"><strong>4. 同一评估态与种子</strong></td><td style="text-align:left">评估统一 <code>eval()</code> + <code>no_grad()</code>；采样固定 <code>sample_seed</code></td><td style="text-align:left">BatchNorm 在训练态下用 batch 统计量“作弊”</td></tr></tbody></table></div>
+<figure class="diagram-box"><pre class="diagram-pre"><code>names.txt ──(固定 split_seed=42, 词级 80/10/10)──► train / dev / test
+                                                      │
+         ┌───────────────────┬────────────────────────┼────────────────────────┐
+         ▼                   ▼                        ▼                        ▼
+   Count bigram        Neural bigram                 MLP                BatchNorm / WaveNet
+         └───────────────────┴────────────────────────┴────────────────────────┘
+                                                      │
+                                    同一套评估函数算出 Train / Dev / Test NLL</code></pre></figure></div></div></section><section class="slide" id="slide-7" data-index="6"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>7 / 18</span></div><div class="slide-body"><h1>读懂分数尺：NLL 与困惑度（Perplexity）直觉</h1>
+<p>对比表里最重要的指标是 <strong>NLL（Negative Log-Likelihood，负对数似然）</strong>，但 <code>2.45</code> 降到 <code>2.37</code> 到底算进步了多少？</p>
+<p>把它套上一层指数，就得到非常直观的 <strong>困惑度（Perplexity = <code>exp(NLL)</code>）</strong>：</p>
+<blockquote class="callout"><p><strong>大白话翻译</strong>：<code>Perplexity = K</code> 约等于“模型每猜下一个字母时，平均在 <strong><code>K</code> 个等概率候选字母</strong>之间犹豫不决”。</p></blockquote>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">模型阶段</th><th style="text-align:center">NLL</th><th style="text-align:center">困惑度 <code>exp(NLL)</code></th><th style="text-align:left">人类直觉</th></tr></thead><tbody><tr><td style="text-align:left">完美先知（永远 100% 猜中）</td><td style="text-align:center"><code>0.00</code></td><td style="text-align:center"><code>1.0</code> 个字母</td><td style="text-align:left">毫不犹豫，百发百中</td></tr><tr><td style="text-align:left">均匀瞎猜（27 个字符等概率）</td><td style="text-align:center"><code>ln(27) ≈ 3.30</code></td><td style="text-align:center"><code>27.0</code> 个字母</td><td style="text-align:left">闭着眼睛抽签</td></tr><tr><td style="text-align:left">Count Bigram（只看前 1 字）</td><td style="text-align:center"><code>2.45</code></td><td style="text-align:center"><code>11.6</code> 个字母</td><td style="text-align:left">排除掉一半以上不可能的字母</td></tr><tr><td style="text-align:left">WaveNet / 深层 MLP（充分训练）</td><td style="text-align:center"><code>~2.10</code></td><td style="text-align:center"><code>8.2</code> 个字母</td><td style="text-align:left">已经掌握英文名字的音节直觉</td></tr></tbody></table></div>
+<p><strong>NLL 每下降 <code>0.10</code>，背后都是模型在几万个字符位置上持续缩窄候选范围的真实提升。</strong></p></div></div></section><section class="slide" id="slide-8" data-index="7"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>8 / 18</span></div><div class="slide-body"><h1>三份数据集各管什么？Train / Dev / Test 体检单</h1>
+<p>既然有了 NLL 这把尺子，为什么一定要把数据拆成 <strong>Train / Dev / Test</strong> 三份？因为它们各自回答一个完全不同的问题：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>Train NLL（训练集） ──► 「模型学进去没有？」         （拟合能力）
+Dev NLL  （验证集） ──► 「选哪个模型、调哪组超参？」  （泛化选择）
+Test NLL （测试集） ──► 「最终交卷能拿多少分？」     （一次性验收）</code></pre></figure>
+<p>像医生看体检单一样，同时对比 Train 和 Dev：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">常见现象</th><th style="text-align:center">Train NLL</th><th style="text-align:center">Dev NLL</th><th style="text-align:left">诊断结论</th></tr></thead><tbody><tr><td style="text-align:left">两者都很高且接近</td><td style="text-align:center"><code>2.45</code></td><td style="text-align:center"><code>2.46</code></td><td style="text-align:left"><strong>欠拟合（Underfitting）</strong>：模型太简单或窗口太短</td></tr><tr><td style="text-align:left">Train 很低、Dev 反升</td><td style="text-align:center"><code>1.80</code></td><td style="text-align:center"><code>2.35</code></td><td style="text-align:left"><strong>过拟合（Overfitting）</strong>：开始死记硬背训练集</td></tr><tr><td style="text-align:left">两者同步下降、差距温和</td><td style="text-align:center"><code>2.12</code></td><td style="text-align:center"><code>2.18</code></td><td style="text-align:left"><strong>健康学习</strong>：容量与数据匹配，泛化收益真实</td></tr></tbody></table></div>
+<blockquote class="callout"><p><strong>铁律：严禁反复偷看 Test NLL！</strong> 一旦你根据 Test 分数改模型、调超参，测试集就悄悄退化成了第二个验证集，期末成绩就会虚高。</p></blockquote></div></div></section><section class="slide" id="slide-9" data-index="8"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>9 / 18</span></div><div class="slide-body"><h1>不只看 NLL：参数量、耗时与效果的三角权衡</h1>
+<p>在真实工程里，<strong>Dev NLL 最低不一定就是最佳选择</strong>。我们需要把效果、体积和耗时放在同一张表里权衡。</p>
+<p>下面是 <code>lab07_capstone.py</code> 在 <code>names.txt</code> 同一份 80/10/10 切分上的真实 CPU 实测（快速演示步数）：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">Model</th><th style="text-align:center">Params（参数量）</th><th style="text-align:center">Train NLL</th><th style="text-align:center">Dev NLL</th><th style="text-align:center">Test NLL</th><th style="text-align:center">Time（CPU）</th><th style="text-align:left">一句话特点</th></tr></thead><tbody><tr><td style="text-align:left">Count bigram</td><td style="text-align:center"><code>729</code></td><td style="text-align:center"><code>2.4548</code></td><td style="text-align:center"><code>2.4533</code></td><td style="text-align:center"><code>2.4584</code></td><td style="text-align:center"><code>0.05s</code></td><td style="text-align:left">极快零调参，但视野只有 1 字</td></tr><tr><td style="text-align:left">Neural bigram</td><td style="text-align:center"><code>729</code></td><td style="text-align:center"><code>2.5503</code></td><td style="text-align:center"><code>2.5492</code></td><td style="text-align:center"><code>2.5555</code></td><td style="text-align:center"><code>1.06s</code></td><td style="text-align:left">数学等价于计数表，打通梯度框架</td></tr><tr><td style="text-align:left">MLP（block=3）</td><td style="text-align:center"><code>4,009</code></td><td style="text-align:center"><code>2.3825</code></td><td style="text-align:center"><code>2.3816</code></td><td style="text-align:center"><code>2.3833</code></td><td style="text-align:center"><code>0.53s</code></td><td style="text-align:left">看 3 个字，Dev NLL 明显跨台阶</td></tr><tr><td style="text-align:left">MLP + BatchNorm</td><td style="text-align:center"><code>8,297</code></td><td style="text-align:center"><code>2.3746</code></td><td style="text-align:center"><code>2.3784</code></td><td style="text-align:center"><code>2.3725</code></td><td style="text-align:center"><code>0.58s</code></td><td style="text-align:left">更深网络依然收敛平稳</td></tr><tr><td style="text-align:left">WaveNet（block=8）</td><td style="text-align:center"><code>6,089</code></td><td style="text-align:center"><code>2.3717</code></td><td style="text-align:center"><code>2.3719</code></td><td style="text-align:center"><code>2.3743</code></td><td style="text-align:center"><code>0.82s</code></td><td style="text-align:left">感受野拉到 8 字，参数反而比 BN-MLP 更少</td></tr></tbody></table></div>
+<blockquote class="callout"><p><strong>工程直觉</strong>：从 Count Bigram 到 MLP 收益立竿见影；继续往上堆深度和窗口，每多降 <code>0.01</code> 都要付出更高的算力与调参代价——这就是<strong>边际收益递减</strong>。</p></blockquote></div></div></section><section class="slide" id="slide-10" data-index="9"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>10 / 18</span></div><div class="slide-body"><h1>受控消融实验（上）：为什么只改一个变量、至少测三组？</h1>
+<p><strong>消融实验（Ablation Study）</strong>这个词借自医学——每次只动系统的<strong>一个零件</strong>，观察整体表现怎么变，从而确认<strong>到底是谁起了作用</strong>。</p>
+<p>一份合格的受控消融必须锁死 3 件事：</p>
+<ol><li><strong>单一自变量</strong>：只改一个因素（例如上下文窗口 <code>block_size</code>）。</li><li><strong>冻结控制变量</strong>：<code>split_seed</code>、<code>steps</code>、<code>lr</code>、<code>embedding_dim</code>、<code>hidden_dim</code>、<code>batch_size</code> <strong>全部一字不改</strong>。</li><li><strong>至少 3 组不同设置</strong>：例如 <code>block_size = 1, 2, 3</code>。</li></ol>
+<p><strong>为什么至少要 3 个点，不能只测 2 个点？</strong></p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>只测 2 组（1 vs 2）：               至少测 3 组（1 vs 2 vs 3）：
+  ●                                   ●
+    \                                   \
+     ●  ── 两点永远只能连成一条直线         ●  ── 才能看出是继续下降、
+                                           \●     趋于平缓，还是反弹过拟合！</code></pre></figure>
+<p>在 <code>lab07_capstone.py</code> 的固定预算消融中，<code>block_size = 1 → 2 → 3</code> 的 Dev NLL 依次为 <strong><code>2.5145 → 2.4451 → 2.4256</code></strong>——不仅看到下降，还一眼看到<strong>从 1 到 2 降了 <code>0.069</code>，从 2 到 3 只降了 <code>0.020</code></strong> 的边际趋势！</p></div></div></section><section class="slide" id="slide-11" data-index="10"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>11 / 18</span></div><div class="slide-body"><h1>受控消融实验（下）：警惕混淆变量，保留负结果</h1>
+<p>做消融时，最容易毁掉实验可信度的有两个动作：</p>
+<h3>陷阱 1：同时改了两个变量（混淆变量 Confounding Variable）</h3>
+<blockquote class="callout"><p><em>“我把 <code>block_size</code> 从 2 改到 4，顺手把训练步数从 1,000 加到了 5,000，Dev NLL 降了 0.12，证明窗口越长越强！”</em></p></blockquote>
+<p><strong>归因彻底失效！</strong> 你根本分不清这 <code>0.12</code> 是来自更长窗口，还是来自多练了 4,000 步。</p>
+<h3>陷阱 2：删掉变差的那一行（隐藏负结果）</h3>
+<p>假设在固定 <code>1,000</code> 步预算下，你继续测了 <code>block_size = 6</code>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center"><code>block_size</code></th><th style="text-align:center">Dev NLL</th><th style="text-align:left">真正价值</th></tr></thead><tbody><tr><td style="text-align:center"><code>1</code></td><td style="text-align:center"><code>2.51</code></td><td style="text-align:left">退化为 Bigram，信息太少</td></tr><tr><td style="text-align:center"><code>2</code></td><td style="text-align:center"><code>2.45</code></td><td style="text-align:left">看到双字组合，收益最大</td></tr><tr><td style="text-align:center"><code>3</code></td><td style="text-align:center"><code>2.43</code></td><td style="text-align:left">继续改善，但边际收益收窄</td></tr><tr><td style="text-align:center"><code>6</code></td><td style="text-align:center"><strong><code>2.47</code></strong></td><td style="text-align:left"><strong>负结果</strong>：输入层变宽，在 1,000 步预算内欠训练</td></tr></tbody></table></div>
+<blockquote class="callout"><p><strong>科学黄金法则</strong>：<strong>负结果不是“实验失败”</strong>，它恰恰帮你标出了当前预算下的<strong>最优甜点区</strong>。把负结果藏起来，以后你自己或队友还会再踩一次同样的坑。</p></blockquote></div></div></section><section class="slide" id="slide-12" data-index="11"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>12 / 18</span></div><div class="slide-body"><h1>为什么「样本看着像真名」不能替代 Dev NLL？</h1>
+<p>很多新手训完模型，会生成 20 个名字，挑出 <code>&quot;emma&quot;</code>、<code>&quot;liam&quot;</code>、<code>&quot;sofia&quot;</code> 三个最好看的截图发群里说：<em>“你看，我的模型好强！”</em></p>
+<p>只靠肉眼挑样本，存在 <strong>3 个致命盲区</strong>：</p>
+<ol><li><strong>幸存者偏差（Survivorship Bias）</strong>：你只展示了最好看的 3 个，藏起了另外 17 个乱码 <code>&quot;xqzv&quot;</code>、<code>&quot;brrrk&quot;</code>。</li><li><strong>背诵陷阱（Memorization）</strong>：一个严重过拟合的模型如果把训练集真名字原样背出来，样本看起来 100% 像真名，但它的 <strong>Dev NLL 会非常难看</strong>。</li><li><strong>采样随机性</strong>：同一个模型换一个随机种子，抽出来的 5 个名字观感可能天差地别。</li></ol>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">评估手段</th><th style="text-align:left">擅长什么</th><th style="text-align:left">正确定位</th></tr></thead><tbody><tr><td style="text-align:left"><strong>Dev NLL</strong></td><td style="text-align:left">对验证集几万个预测位置求平均，客观稳定</td><td style="text-align:left"><strong>选模型、调超参的唯一主依据</strong></td></tr><tr><td style="text-align:left"><strong>固定种子样本</strong></td><td style="text-align:left">一眼抓出死循环重复字母、全空串等明显 Bug</td><td style="text-align:left"><strong>辅助直觉检查（必须固定 <code>sample_seed</code> 与数量）</strong></td></tr></tbody></table></div></div></div></section><section class="slide" id="slide-13" data-index="12"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>13 / 18</span></div><div class="slide-body"><h1>把实验纪律写成代码：两道自动化门禁</h1>
+<p>光靠人脑记“别漏字段、别改控制变量”迟早会疏忽。Lab 07 把实验纪律写成了两道可执行的 <strong>自动化校验门禁</strong>：</p>
+<h3>门禁 1：<code>validate_comparison_rows(rows)</code></h3>
+<ul><li>检查 <code>Count bigram</code>、<code>Neural bigram</code>、<code>MLP</code> 三行必修模型齐全且模型名唯一；</li><li>检查 5 个数值字段（<code>parameters</code>、<code>train_nll</code>、<code>dev_nll</code>、<code>test_nll</code>、<code>training_time</code>）全部存在、是有限真实数字（拦截 <code>NaN</code>、<code>Inf</code>、<code>bool</code>）且 <code>&gt;= 0</code>。</li></ul>
+<h3>门禁 2：<code>validate_ablation_rows(rows)</code></h3>
+<ul><li>至少 3 行且至少 3 个互不相同的 <code>setting</code>；</li><li>所有行的 <code>independent_variable</code> 必须相同且非空，<code>controlled_variables</code> 必须是非空字典且<strong>完全一致</strong>，<code>result</code> 必须有限。</li></ul>
+<figure class="diagram-box"><pre class="diagram-pre"><code>自动化拦截效果：
+  漏掉 MLP 一行          ──►  ValueError: missing required models: MLP
+  dev_nll 出现 NaN       ──►  ValueError: model &#x27;Count bigram&#x27; has non-finite ... &#x27;dev_nll&#x27;
+  消融只跑了 2 组设置     ──►  ValueError: ablation study requires at least three rows/settings
+  某行偷偷改了 split_seed ──►  ValueError: ablation row 2 has mismatched controlled_variables</code></pre></figure></div></div></section><section class="slide" id="slide-14" data-index="13"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>14 / 18</span></div><div class="slide-body"><h1>可复现契约：让半年后的自己也能跑出同款数字</h1>
+<p>在科研和工程里，<strong>一个无法被别人复现的好成绩，和没跑过没有区别</strong>。</p>
+<p>每次把实验结论写进 <a href="notes.md">notes.md</a> 时，顺手附上一份 <strong>可复现契约（Reproducibility Contract）</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>环境指纹：git commit hash  +  Python / PyTorch 版本  +  设备（CPU / GPU）
+数据指纹：语料路径（names.txt）  +  词级切分比例（80/10/10）  +  split_seed
+训练指纹：模型配置（block_size / E / H）  +  优化器、lr、batch_size、steps、train_seed
+复现入口：一条可以直接复制粘贴执行的终端命令</code></pre></figure>
+<p>养成这个习惯后，半年后你回看旧笔记，或者把仓库交给队友，<strong>复制一条命令就能复现出小数点后四位完全一致的结果</strong>。</p></div></div></section><section class="slide" id="slide-15" data-index="14"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>15 / 18</span></div><div class="slide-body"><h1>Makemore 家族的天花板在哪里？</h1>
+<p>完成了全部实验对比后，让我们退后一步，俯瞰 <code>01–06</code> 讲搭出的所有模型。它们其实共享着两道越来越明显的<strong>结构天花板</strong>：</p>
+<h3>天花板 1：上下文窗口长度是写死的（Fixed Context Window）</h3>
+<ul><li>MLP 只能看 <code>block_size = 3</code> 个字，WaveNet 只能看 <code>8</code> 个字。</li><li>如果写长文章时，第 500 个字依赖第 3 个字出现的主角名字，固定窗口要么<strong>彻底看不见</strong>，要么把输入层拉到算不动。</li></ul>
+<h3>天花板 2：信息融合路线是写死的（Fixed Routing）</h3>
+<figure class="diagram-box"><pre class="diagram-pre"><code>WaveNet 的固定二叉树融合：
+  字1  字2    字3  字4    字5  字6    字7  字8
+   └──┬──┘     └──┬──┘     └──┬──┘     └──┬──┘
+      └─────┬─────┘           └─────┬─────┘
+            └───────────┬───────────┘
+                        ▼
+                     预测下一个字</code></pre></figure>
+<p>不管当前句子里<strong>哪两个字真正相关</strong>，WaveNet 永远死板地先合并 <code>(字1, 字2)</code>、<code> (字7, 字8)</code>——就算“字 1”和“字 8”最相关，也必须层层绕远路才能碰面！</p></div></div></section><section class="slide" id="slide-16" data-index="15"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>16 / 18</span></div><div class="slide-body"><h1>通往 03-Transformer：从固定树到动态自注意力</h1>
+<p>如何同时打破“固定窗口”和“固定融合路线”？下一章 <strong><code>03 · Transformer</code></strong> 给出的答案，就是撬动当代大语言模型的核心机制——<strong>自注意力（Self-Attention）</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>MLP（平铺拼接）       : [字1 | 字2 | 字3] ──► 固定权重矩阵 W1 ──► 预测
+WaveNet（固定树）     : ((字1, 字2), (字3, 字4)) ──► 固定两两融合 ──► 预测
+Transformer（自注意力）: 当前字直接向前面【所有历史字】发问：
+                        「谁跟我现在要预测的字最相关？」
+                        ──► 按内容动态分配注意力权重 ──► 加权汇总 ──► 预测</code></pre></figure>
+<p>举个直观例子：当模型写到 <code>&quot;christoph_&quot;</code> 准备猜下一个字母时，自注意力可以让当前位置<strong>一步直达</strong>前面的 <code>&quot;ch&quot;</code> 和 <code>&quot;ph&quot;</code> 希腊语词根特征，无需等固定二叉树一层层传递。</p>
+<blockquote class="callout"><p><strong>送给自己的底气</strong>：走进下一章 <code>03 · Transformer（nanoGPT）</code> 时，词表、Embedding、Cross-Entropy、Mini-batch SGD、归一化、反向传播、自回归采样——<strong>大语言模型 80% 的底层骨架你已经亲手写过一遍了</strong>，接下来只需把“固定融合”升级为“动态注意力”！</p></blockquote></div></div></section><section class="slide" id="slide-17" data-index="16"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>17 / 18</span></div><div class="slide-body"><h1>10 分钟口头自测：你能不看笔记讲清这 6 题吗？</h1>
+<p>检验自己是否真正学透了 <code>02-makemore</code>，最好的方式是合上电脑，用大白话给朋友讲清下面问题（前 3 题必修，后 3 题选修）：</p>
+<ol><li><strong>Count Bigram → Neural Bigram 到底改了什么？</strong></li></ol>
+<ul><li><em>提示</em>：表达能力等价，但把“查计数表”换成了“梯度下降优化 logits”，打开了堆叠深层网络的大门。</li></ul>
+<ol><li><strong>MLP 为什么能看更长的上下文，而计数表不行？</strong></li></ol>
+<ul><li><em>提示</em>：Embedding 把离散字符映射到连续坐标空间，避免了 <code>27^T</code> 维数灾难，让相似字符共享规律。</li></ul>
+<ol><li><strong>初始化为什么会剧烈改变训练动力学？</strong></li></ol>
+<ul><li><em>提示</em>：权重太大 → <code>tanh</code> 饱和梯度归零、输出层过度自信导致首步 loss 虚高。</li></ul>
+<ol><li><strong>BatchNorm 在 <code>train()</code> 和 <code>eval()</code> 时有什么本质区别？</strong>（选修）</li></ol>
+<ul><li><em>提示</em>：训练用当前 batch 统计量并更新 EMA buffer；推理用冻结的 <code>running_mean/var</code>，确保单样本预测独立。</li></ul>
+<ol><li><strong>手写反向传播中，广播和重复使用张量分别对应什么梯度规则？</strong>（选修）</li></ol>
+<ul><li><em>提示</em>：前向广播复制了几份，反向就沿对应维 <code>sum</code> 回来；前向分叉多处使用，反向必须 <code>+=</code> 累加。</li></ul>
+<ol><li><strong>WaveNet 如何用可控参数扩大感受野？</strong>（选修）</li></ol>
+<ul><li><em>提示</em>：<code>FlattenConsecutive</code> 逐层把相邻时间步两两折叠进通道维，感受野随层数呈 <code>2^L</code> 指数增长。</li></ul></div></div></section><section class="slide" id="slide-18" data-index="17"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>18 / 18</span></div><div class="slide-body"><h1>全课核心收获与 Lab 07 导览</h1>
+<p><strong>本讲 4 条带走的科学实验原则</strong>：</p>
+<ol><li><strong>同口径对比</strong>：同一词表、同一词级切分、同一评估边界、同一 <code>eval()</code> + 固定种子，分数才能并排。</li><li><strong>三集分权</strong>：Train 看拟合、Dev 做选择、Test 只在定稿后看一次；用 <code>Perplexity = exp(NLL)</code> 建立直觉。</li><li><strong>受控消融</strong>：一次只改 1 个自变量、锁死其余控制变量、至少测 3 组设置、<strong>保留负结果</strong>。</li><li><strong>定量为主、定性为辅</strong>：Dev NLL 负责做决策，固定种子样本负责排查明显 Bug，自动化门禁守住底线。</li></ol>
+<div class="code-block"><span class="code-lang">bash</span><pre><code class="language-bash"># 1. 运行自动化校验单元测试（验证对比表与消融表门禁）
+uv run pytest -q 02-makemore/07-capstone/check_lab07_capstone.py
+
+# 2. 一键运行全课程 5 模型同口径对比 + block_size 受控消融 + 固定种子采样（CPU 约 4 秒）
+uv run python 02-makemore/07-capstone/lab07_capstone.py</code></pre></div>
+<p>打开 <a href="lab07_capstone.py">lab07_capstone.py</a> 对照 <strong>4 个 <code>【重点环节】</code></strong> 精读代码，再把你的实验结果与复盘写进 <a href="notes.md">notes.md</a>——恭喜你正式通关 <strong>02 · Makemore</strong>，下一站 <strong>03 · Transformer</strong> 见！</p></div></div></section>
+    </div>
+  </main>
+
+  <footer class="deck-footer deck-only" aria-label="Slide navigation">
+    <button type="button" class="btn" id="prevBtn">← 上一页</button>
+    <span class="counter" id="bottomCounter">1 / 18</span>
+    <button type="button" class="btn" id="nextBtn">下一页 →</button>
+    <span class="deck-hint">键盘 ← / → / Space 翻页</span>
+  </footer>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const outlineItems = Array.from(document.querySelectorAll('.outline-item'));
+  const progressFill = document.getElementById('progressFill');
+  const topCounter = document.getElementById('topCounter');
+  const bottomCounter = document.getElementById('bottomCounter');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const modeToggle = document.getElementById('modeToggle');
+  const outlineToggle = document.getElementById('outlineToggle');
+  const outlineClose = document.getElementById('outlineClose');
+  const outlineDrawer = document.getElementById('outlineDrawer');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+  const total = slides.length;
+  let current = 0;
+  let mode = 'deck';
+
+  function loadSavedMode() {
+    try {
+      const saved = localStorage.getItem('makemore_slides_mode');
+      if (saved === 'scroll' || saved === 'deck') return saved;
+    } catch (_) {}
+    return 'deck';
+  }
+
+  function saveMode(nextMode) {
+    try {
+      localStorage.setItem('makemore_slides_mode', nextMode);
+    } catch (_) {}
+  }
+
+  function setDrawer(open) {
+    outlineDrawer.classList.toggle('is-open', open);
+    drawerBackdrop.classList.toggle('is-open', open);
+    outlineToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateUI() {
+    slides.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    outlineItems.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    const label = (current + 1) + ' / ' + total;
+    topCounter.textContent = label;
+    bottomCounter.textContent = label;
+    prevBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= total - 1;
+    if (mode === 'deck') {
+      const pct = total > 1 ? ((current + 1) / total) * 100 : 100;
+      progressFill.style.width = pct.toFixed(2) + '%';
+    }
+  }
+
+  function goTo(index, updateHash) {
+    const clamped = Math.max(0, Math.min(total - 1, index));
+    current = clamped;
+    updateUI();
+    if (mode === 'scroll') {
+      slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    if (updateHash !== false) {
+      history.replaceState(null, '', '#slide-' + (current + 1));
+    }
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    root.setAttribute('data-mode', mode);
+    modeToggle.textContent = mode === 'deck' ? '切换为讲义滚动模式' : '切换为幻灯片模式';
+    saveMode(mode);
+    updateUI();
+    if (mode === 'scroll') {
+      updateScrollProgress();
+      requestAnimationFrame(() => {
+        slides[current].scrollIntoView({ behavior: 'instant', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
+
+  function updateScrollProgress() {
+    if (mode !== 'scroll') return;
+    const doc = document.documentElement;
+    const scrollable = doc.scrollHeight - window.innerHeight;
+    const pct = scrollable > 0 ? Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)) : 100;
+    progressFill.style.width = pct.toFixed(2) + '%';
+  }
+
+  function jumpToHash(rawHash) {
+    if (!rawHash || rawHash === '#') return false;
+    const id = decodeURIComponent(rawHash.slice(1));
+    const slideMatch = /^slide-(\d+)$/.exec(id);
+    if (slideMatch) {
+      goTo(parseInt(slideMatch[1], 10) - 1, false);
+      return true;
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const parentSlide = target.closest('.slide');
+      if (parentSlide) {
+        const idx = parseInt(parentSlide.dataset.index || '0', 10);
+        goTo(idx, false);
+        if (mode === 'scroll') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  prevBtn.addEventListener('click', () => goTo(current - 1));
+  nextBtn.addEventListener('click', () => goTo(current + 1));
+  modeToggle.addEventListener('click', () => setMode(mode === 'deck' ? 'scroll' : 'deck'));
+  outlineToggle.addEventListener('click', () => setDrawer(!outlineDrawer.classList.contains('is-open')));
+  outlineClose.addEventListener('click', () => setDrawer(false));
+  drawerBackdrop.addEventListener('click', () => setDrawer(false));
+
+  outlineItems.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.slide || '0', 10);
+      setDrawer(false);
+      goTo(idx);
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (jumpToHash(href)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = (event.target && event.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (event.key === 'Escape') {
+      setDrawer(false);
+      return;
+    }
+    if (mode !== 'deck') return;
+
+    if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+      event.preventDefault();
+      goTo(current + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      goTo(current - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goTo(total - 1);
+    }
+  });
+
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  window.addEventListener('hashchange', () => jumpToHash(window.location.hash));
+
+  setMode(loadSavedMode());
+  jumpToHash(window.location.hash);
+})();
+</script>
 </body>
 </html>

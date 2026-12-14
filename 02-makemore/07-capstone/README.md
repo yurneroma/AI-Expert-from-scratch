@@ -1,81 +1,32 @@
-# Lab 07 - Model Comparison Capstone
+# Lab 07 - Model Comparison Capstone（结课对照）
 
-## Objective
+## 目标
 
-用约 2 小时整理必修 Lab 01-03 的结果，形成进入 Transformer 前的课程小结。选修 Lab 04-06 的结果有则补充，不需要为填表额外完成所有选修。
+整理 `02-makemore` 全课程模型结果，完成进入 `03-transformer` 前的结课复盘。本讲不引入新公式，重点放在五个科学实验步骤：
 
-这一步不再学新公式，重点是：**收齐证据 → 公平比较 → 只改一个变量 → 检查能否复现 → 口头讲清。**
+**收齐证据 → 同口径对比 → 受控消融（只改一个变量） → 自动化校验与可复现 → 口头讲清。**
 
-## Start Here / Checks
+## 快速开始
 
-按 [slides](slides.md) 的[背景](slides.md#intuition)、[结果表检查](slides.md#implementation)、[对照实验](slides.md#training)和[解释边界](slides.md#derivations)进行。`lab07_capstone.py` 保留两个 TODO，用于检查模型对比和 ablation 表格：
+先阅读讲义 [slides.md](slides.md)（共 14 页，覆盖全课回顾、同口径对比规则、受控消融与通往 Transformer 之路），然后直接运行测试与结课演示脚本：
 
 ```bash
-uv run pytest -q 02-makemore/07-capstone/check_lab07_capstone.py -k comparison
-uv run pytest -q 02-makemore/07-capstone/check_lab07_capstone.py -k ablation
+# 1. 运行自动化结果校验测试
 uv run pytest -q 02-makemore/07-capstone/check_lab07_capstone.py
+
+# 2. 一键运行全课程同口径模型对比 + block_size 受控消融 + 固定种子采样（CPU 约 2-6 秒）
+uv run python 02-makemore/07-capstone/lab07_capstone.py
 ```
 
-## 1. 先收齐已有结果
+## 核心组件（[lab07_capstone.py](lab07_capstone.py)）
 
-先填 `notes.md` 的结果清单：每个模型来自哪个 Lab、运行命令、artifact、数据 split 和 seed。缺少统一 split 或评估口径的结果不要直接并排比较，先重跑或明确标注不可比。
+- `validate_comparison_rows(rows)`：强制检查 `Count bigram`、`Neural bigram`、`MLP` 三行必修模型齐全、模型名唯一，且 `parameters`、`train_nll`、`dev_nll`、`test_nll`、`training_time` 全部存在、有限且非负。
+- `validate_ablation_rows(rows)`：强制检查至少 3 组互不相同的 `setting`、唯一的非空 `independent_variable`、所有行完全一致的非空 `controlled_variables`，以及有限的 `result`。
+- `run_demo()`：仅在直接执行脚本时运行（模块导入零副作用），在同一份词级 80/10/10 切分和固定种子下训练评估必修与已实现的选修模型，自动通过上述两项校验并打印对比表与固定种子样本。
 
-## 2. Required Comparison
+## 结课记录与复盘（[notes.md](notes.md)）
 
-使用同一份 train/dev/test split 和固定 evaluation 脚本：
-
-| Model | Parameters | Train NLL | Dev NLL | Test NLL | Training time |
-|---|---:|---:|---:|---:|---:|
-| Count bigram | | | | | |
-| Neural bigram | | | | | |
-| MLP | | | | | |
-| MLP + BatchNorm（选修） | | | | | |
-| Hierarchical model（选修） | | | | | |
-
-先记录，再下结论。train/dev/test 必须回答不同问题；不要用 test 反复选择模型。
-
-## 3. Required Ablation
-
-复用 Lab 02 或 03 的一组实验，只改变一个因素：
-
-- context length
-- embedding dimension
-- hidden width/depth
-- initialization scale
-- BatchNorm on/off
-- hierarchical grouping depth
-
-至少运行 3 个设置，不允许只报告最好结果。先在 `notes.md` 写控制变量和预测，再填结果与另一种可能解释。
-
-## 4. Reproducibility Contract
-
-报告必须包含：
-
-- git commit hash
-- Python / PyTorch 版本
-- device
-- random seed
-- dataset 来源和 split seed
-- 模型配置
-- optimizer、learning rate、batch size、steps
-- 主要图表的生成命令
-
-## 5. Oral Check
-
-不看笔记，用 10 分钟讲清前 3 题；后三题在完成相关选修后回答：
-
-1. count bigram 到 neural bigram 改变了什么？
-2. MLP 为什么能使用更长 context？
-3. 初始化为什么会影响训练动力学？
-4. BatchNorm 训练和推理的数据依赖有何不同？
-5. 手写 backward 让你对 broadcast 和 accumulation 有什么新理解？
-6. hierarchical model 如何扩大 receptive field？
-
-## Definition of Done
-
-- [ ] 必修模型对比表完整，选修未做时标记未做。
-- [ ] ablation 有明确控制变量。
-- [ ] 每个主要结论都有数据或图表支撑。
-- [ ] 生成样本使用相同 seed 和数量。
-- [ ] 完成 `notes.md` 中的 retrospective。
-- [ ] 保存本课程小结；博客可选。
+1. **主对比表**：记录各模型的参数量、Train/Dev/Test NLL 与训练时间（选修未做时如实标注）。只用 Dev NLL 做决策，Test NLL 只在定稿后查看一次。
+2. **受控消融**：固定全部控制变量，只改一个因素（如 `block_size = 1, 2, 3`），保留包括负结果在内的所有设置。
+3. **可复现契约**：记录 git commit、Python / PyTorch 版本、设备、数据来源、切分与训练随机种子、超参数与运行命令。
+4. **10 分钟口头自测**：不看笔记讲清 Bigram → Neural Bigram → MLP → 初始化动力学（以及已做选修的 BatchNorm / Backprop / WaveNet）。

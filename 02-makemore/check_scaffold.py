@@ -1,4 +1,4 @@
-"""Health checks for course files and runtime, before student TODOs."""
+"""Health checks for course files, rendered slides, and runtime."""
 
 import importlib
 from pathlib import Path
@@ -21,24 +21,37 @@ LABS = {
 
 
 def test_required_course_material_exists():
-  expected = ["README.md", "schedule.md", "01-bigram/self-study.md"]
-  for lab in LABS:
-    expected += [f"{lab}/{name}" for name in ("README.md", "notes.md")]
-  expected += [f"{lab}/slides.md" for lab in LABS if lab != "01-bigram"]
+  expected = [
+    "README.md",
+    "schedule.md",
+    "scripts/render_slides.py",
+  ]
+  for lab, module in LABS.items():
+    expected += [
+      f"{lab}/README.md",
+      f"{lab}/notes.md",
+      f"{lab}/slides.md",
+      f"{lab}/slides.html",
+      f"{lab}/{module}.py",
+      f"{lab}/check_{module}.py",
+    ]
   missing = [path for path in expected if not (PROJECT_DIR / path).is_file()]
   assert not missing, f"missing course files: {missing}"
 
 
-def test_public_checks_and_browser_reading_exist():
-  for lab, module in LABS.items():
-    assert (PROJECT_DIR / lab / f"check_{module}.py").is_file()
-    reading = "self-study" if lab == "01-bigram" else "slides"
-    assert (PROJECT_DIR / lab / f"{reading}.html").is_file()
-
-
-def test_student_modules_import_without_executing_todos():
+def test_student_modules_import_without_side_effects():
   for module in LABS.values():
     importlib.import_module(module)
+
+
+def test_lab_files_have_no_unimplemented_todos():
+  offenders = []
+  for lab, module in LABS.items():
+    path = PROJECT_DIR / lab / f"{module}.py"
+    text = path.read_text(encoding="utf-8")
+    if 'NotImplementedError("TODO' in text:
+      offenders.append(f"{lab}/{module}.py")
+  assert not offenders, f"unimplemented TODO stubs found in: {offenders}"
 
 
 def test_bundled_dataset_is_available_offline():

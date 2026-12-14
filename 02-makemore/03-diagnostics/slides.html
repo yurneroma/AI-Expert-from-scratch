@@ -1,557 +1,921 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN" xml:lang="zh-CN">
+<html lang="zh-CN" data-mode="deck">
 <head>
-  <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <title>初始化与训练诊断自学讲义</title>
-  <style>
-    html {
-      color: #1a1a1a;
-      background-color: #fdfdfd;
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>初始化与训练诊断：给神经网络做一次全面体检</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-muted: #f2ede3;
+    --ink: #1e2328;
+    --ink-soft: #545c65;
+    --ink-faint: #7c848d;
+    --border: #e3dccf;
+    --border-strong: #cfc5b4;
+    --accent: #244872;
+    --accent-soft: #eaf0f7;
+    --warm: #b5541a;
+    --warm-soft: #fbf1e8;
+    --code-bg: #1e242c;
+    --code-ink: #edf1f5;
+    --diagram-bg: #f9f6ee;
+    --shadow: 0 14px 36px rgba(34, 28, 18, 0.08), 0 2px 8px rgba(34, 28, 18, 0.04);
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Consolas", "PingFang SC", monospace;
+    --topbar-h: 56px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(36, 72, 114, 0.12);
+    z-index: 50;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 5.26%;
+    background: linear-gradient(90deg, var(--accent), var(--warm));
+    transition: width 0.22s ease;
+  }
+
+  /* Top bar */
+  .topbar {
+    position: fixed;
+    top: 3px;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    background: rgba(255, 253, 249, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    z-index: 40;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-meta {
+    font-size: 12px;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .brand-meta { display: none; }
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: #1c3a5d;
+    border-color: #1c3a5d;
+  }
+
+  .counter {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    padding: 0 6px;
+    min-width: 58px;
+    text-align: center;
+  }
+
+  /* Outline drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 22, 25, 0.28);
+    z-index: 44;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .outline-drawer {
+    position: fixed;
+    top: calc(var(--topbar-h) + 3px);
+    left: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.08);
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+  }
+  .outline-drawer.is-open {
+    transform: translateX(0);
+  }
+  .outline-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .outline-list {
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .outline-item {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .outline-item:hover {
+    background: var(--surface-muted);
+    color: var(--ink);
+  }
+  .outline-item.is-active {
+    background: var(--accent-soft);
+    border-color: rgba(36, 72, 114, 0.22);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .outline-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    flex-shrink: 0;
+  }
+  .outline-item.is-active .outline-num {
+    color: var(--accent);
+  }
+
+  /* Main stage */
+  .stage {
+    padding-top: calc(var(--topbar-h) + 26px);
+    padding-bottom: 84px;
+    padding-left: 20px;
+    padding-right: 20px;
+    min-height: 100vh;
+  }
+
+  /* Deck Mode */
+  html[data-mode="deck"] .stage {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  html[data-mode="deck"] .slides-container {
+    width: 100%;
+    max-width: 960px;
+  }
+  html[data-mode="deck"] .slide {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    min-height: min(74vh, 660px);
+    padding: 36px 48px 44px;
+    animation: slideFade 0.18s ease;
+  }
+  html[data-mode="deck"] .slide.is-active {
+    display: block;
+  }
+  html[data-mode="deck"] .slide-cover {
+    display: none;
+  }
+  html[data-mode="deck"] .slide-cover.is-active {
+    display: flex;
+    align-items: center;
+  }
+  html[data-mode="deck"] .slide-cover .slide-inner {
+    width: 100%;
+  }
+  @keyframes slideFade {
+    from { opacity: 0.4; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scroll Mode */
+  html[data-mode="scroll"] .deck-only {
+    display: none !important;
+  }
+  html[data-mode="scroll"] .slides-container {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  html[data-mode="scroll"] .slide {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(34, 28, 18, 0.04);
+    padding: 30px 40px 36px;
+    scroll-margin-top: calc(var(--topbar-h) + 18px);
+  }
+
+  @media (max-width: 680px) {
+    html[data-mode="deck"] .slide,
+    html[data-mode="scroll"] .slide {
+      padding: 22px 20px 26px;
+      border-radius: 12px;
     }
-    body {
-      margin: 0 auto;
-      max-width: 36em;
-      padding-left: 50px;
-      padding-right: 50px;
-      padding-top: 50px;
-      padding-bottom: 50px;
-      hyphens: auto;
-      overflow-wrap: break-word;
-      text-rendering: optimizeLegibility;
-      font-kerning: normal;
+  }
+
+  /* Slide internal layout */
+  .slide-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.02em;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cover-content {
+    padding: 28px 0 12px;
+  }
+  .cover-eyebrow {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--warm);
+    background: var(--warm-soft);
+    border: 1px solid rgba(181, 84, 26, 0.22);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+  }
+  .cover-title {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    margin: 0 0 14px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .cover-subtitle {
+    font-size: 18px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+    max-width: 680px;
+  }
+  .cover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cover-pill {
+    font-size: 12px;
+    color: var(--ink-soft);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border-radius: 6px;
+  }
+
+  /* Typography */
+  .slide-body h1 {
+    font-size: 27px;
+    line-height: 1.32;
+    margin: 0 0 16px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .slide-body h2 {
+    font-size: 21px;
+    line-height: 1.38;
+    margin: 24px 0 12px;
+    color: var(--accent);
+  }
+  .slide-body h2:first-child {
+    margin-top: 0;
+  }
+  .slide-body h3 {
+    font-size: 17px;
+    line-height: 1.45;
+    margin: 18px 0 8px;
+    color: var(--ink);
+  }
+  .slide-body h4 {
+    font-size: 15px;
+    margin: 14px 0 6px;
+    color: var(--ink-soft);
+  }
+  .slide-body p {
+    margin: 0 0 14px;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  .slide-body ul, .slide-body ol {
+    margin: 0 0 16px;
+    padding-left: 24px;
+    font-size: 16px;
+  }
+  .slide-body li {
+    margin-bottom: 6px;
+  }
+  .slide-body strong {
+    color: #11161b;
+    font-weight: 600;
+  }
+  .slide-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .slide-body a:hover {
+    color: var(--warm);
+  }
+  .slide-body code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #2c3540;
+  }
+
+  /* Callout blockquote */
+  .callout {
+    margin: 16px 0;
+    padding: 14px 18px;
+    background: var(--warm-soft);
+    border-left: 4px solid var(--warm);
+    border-radius: 0 10px 10px 0;
+    color: var(--ink);
+  }
+  .callout p:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ASCII Diagram Box */
+  .diagram-box {
+    margin: 16px 0;
+    padding: 16px 20px;
+    background: var(--diagram-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .diagram-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #26313d;
+    white-space: pre;
+  }
+  .diagram-pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Code block */
+  .code-block {
+    position: relative;
+    margin: 16px 0;
+    background: var(--code-bg);
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2e3743;
+  }
+  .code-lang {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9aa7b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 16px 20px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--code-ink);
+  }
+  .code-block pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Tables */
+  .table-wrap {
+    margin: 16px 0;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--surface);
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  thead th {
+    background: var(--surface-muted);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+  tbody tr:hover td {
+    background: #faf7f0;
+  }
+
+  .slide-rule {
+    border: none;
+    border-top: 1px dashed var(--border-strong);
+    margin: 20px 0;
+  }
+
+  /* Deck bottom navigation bar */
+  .deck-footer {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 253, 249, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 24px rgba(34, 28, 18, 0.1);
+    z-index: 35;
+  }
+  .deck-hint {
+    font-size: 12px;
+    color: var(--ink-faint);
+    padding: 0 8px;
+  }
+  @media (max-width: 640px) {
+    .deck-hint { display: none; }
+  }
+
+  @media print {
+    .topbar, .progress-track, .outline-drawer, .drawer-backdrop, .deck-footer {
+      display: none !important;
     }
-    @media (max-width: 600px) {
-      body {
-        font-size: 0.9em;
-        padding: 12px;
-      }
-      h1 {
-        font-size: 1.8em;
-      }
-    }
-    @media print {
-      html {
-        background-color: white;
-      }
-      body {
-        background-color: transparent;
-        color: black;
-        font-size: 12pt;
-      }
-      p, h2, h3 {
-        orphans: 3;
-        widows: 3;
-      }
-      h2, h3, h4 {
-        page-break-after: avoid;
-      }
-    }
-    p {
-      margin: 1em 0;
-    }
-    a {
-      color: #1a1a1a;
-    }
-    a:visited {
-      color: #1a1a1a;
-    }
-    img {
-      max-width: 100%;
-    }
-    svg {
-      height: auto;
-      max-width: 100%;
-    }
-    h1, h2, h3, h4, h5, h6 {
-      margin-top: 1.4em;
-    }
-    h5, h6 {
-      font-size: 1em;
-      font-style: italic;
-    }
-    h6 {
-      font-weight: normal;
-    }
-    ol, ul {
-      padding-left: 1.7em;
-      margin-top: 1em;
-    }
-    li > ol, li > ul {
-      margin-top: 0;
-    }
-    blockquote {
-      margin: 1em 0 1em 1.7em;
-      padding-left: 1em;
-      border-left: 2px solid #e6e6e6;
-      color: #606060;
-    }
-    code {
-      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
-      font-size: 85%;
-      margin: 0;
-      hyphens: manual;
-    }
-    pre {
-      margin: 1em 0;
-      overflow: auto;
-    }
-    pre code {
+    .stage {
       padding: 0;
-      overflow: visible;
-      overflow-wrap: normal;
     }
-    .sourceCode {
-     background-color: transparent;
-     overflow: visible;
+    .slide {
+      display: block !important;
+      box-shadow: none !important;
+      border: 1px solid #ddd !important;
+      page-break-inside: avoid;
+      margin-bottom: 18px;
     }
-    hr {
-      border: none;
-      border-top: 1px solid #1a1a1a;
-      height: 1px;
-      margin: 1em 0;
-    }
-    table {
-      margin: 1em 0;
-      border-collapse: collapse;
-      width: 100%;
-      overflow-x: auto;
-      display: block;
-      font-variant-numeric: lining-nums tabular-nums;
-    }
-    table caption {
-      margin-bottom: 0.75em;
-    }
-    tbody {
-      margin-top: 0.5em;
-      border-top: 1px solid #1a1a1a;
-      border-bottom: 1px solid #1a1a1a;
-    }
-    th {
-      border-top: 1px solid #1a1a1a;
-      padding: 0.25em 0.5em 0.25em 0.5em;
-    }
-    td {
-      padding: 0.125em 0.5em 0.25em 0.5em;
-    }
-    header {
-      margin-bottom: 4em;
-      text-align: center;
-    }
-    #TOC li {
-      list-style: none;
-    }
-    #TOC ul {
-      padding-left: 1.3em;
-    }
-    #TOC > ul {
-      padding-left: 0;
-    }
-    #TOC a:not(:hover) {
-      text-decoration: none;
-    }
-    code{white-space: pre-wrap;}
-    span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
-    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
-    /* The extra [class] is a hack that increases specificity enough to
-       override a similar rule in reveal.js */
-    ul.task-list[class]{list-style: none;}
-    ul.task-list li input[type="checkbox"] {
-      font-size: inherit;
-      width: 0.8em;
-      margin: 0 0.8em 0.2em -1.6em;
-      vertical-align: middle;
-    }
-    /* CSS for syntax highlighting */
-    html { -webkit-text-size-adjust: 100%; }
-    pre > code.sourceCode { white-space: pre; position: relative; }
-    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
-    pre > code.sourceCode > span:empty { height: 1.2em; }
-    .sourceCode { overflow: visible; }
-    code.sourceCode > span { color: inherit; text-decoration: inherit; }
-    div.sourceCode { margin: 1em 0; }
-    pre.sourceCode { margin: 0; }
-    @media screen {
-    div.sourceCode { overflow: auto; }
-    }
-    @media print {
-    pre > code.sourceCode { white-space: pre-wrap; }
-    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
-    }
-    pre.numberSource code
-      { counter-reset: source-line 0; }
-    pre.numberSource code > span
-      { position: relative; left: -4em; counter-increment: source-line; }
-    pre.numberSource code > span > a:first-child::before
-      { content: counter(source-line);
-        position: relative; left: -1em; text-align: right; vertical-align: baseline;
-        border: none; display: inline-block;
-        -webkit-touch-callout: none; -webkit-user-select: none;
-        -khtml-user-select: none; -moz-user-select: none;
-        -ms-user-select: none; user-select: none;
-        padding: 0 4px; width: 4em;
-        color: #aaaaaa;
-      }
-    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
-    div.sourceCode
-      {   }
-    @media screen {
-    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
-    }
-    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
-    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
-    code span.at { color: #7d9029; } /* Attribute */
-    code span.bn { color: #40a070; } /* BaseN */
-    code span.bu { color: #008000; } /* BuiltIn */
-    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
-    code span.ch { color: #4070a0; } /* Char */
-    code span.cn { color: #880000; } /* Constant */
-    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
-    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
-    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
-    code span.dt { color: #902000; } /* DataType */
-    code span.dv { color: #40a070; } /* DecVal */
-    code span.er { color: #ff0000; font-weight: bold; } /* Error */
-    code span.ex { } /* Extension */
-    code span.fl { color: #40a070; } /* Float */
-    code span.fu { color: #06287e; } /* Function */
-    code span.im { color: #008000; font-weight: bold; } /* Import */
-    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
-    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
-    code span.op { color: #666666; } /* Operator */
-    code span.ot { color: #007020; } /* Other */
-    code span.pp { color: #bc7a00; } /* Preprocessor */
-    code span.sc { color: #4070a0; } /* SpecialChar */
-    code span.ss { color: #bb6688; } /* SpecialString */
-    code span.st { color: #4070a0; } /* String */
-    code span.va { color: #19177c; } /* Variable */
-    code span.vs { color: #4070a0; } /* VerbatimString */
-    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
-  <script
-  src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js"
-  type="text/javascript"></script>
+  }
+</style>
 </head>
 <body>
-<header id="title-block-header">
-<h1 class="title">初始化与训练诊断自学讲义</h1>
-<p class="subtitle">先测量，再判断训练为什么有问题</p>
-</header>
-<h1 id="这堂课">这堂课</h1>
-<p>上一课让 MLP 跑通了。本课不再只问“loss
-有没有下降”，而是问：<strong>初始预测、隐藏激活、梯度和参数更新的尺度是否健康？</strong></p>
-<p>第一次学习先建立诊断直觉，再实现六个小工具，最后做受控初始化实验。公式推导放在实验之后。</p>
-<table>
-<colgroup>
-<col style="width: 33%" />
-<col style="width: 33%" />
-<col style="width: 33%" />
-</colgroup>
-<thead>
-<tr>
-<th>阶段</th>
-<th>要做什么</th>
-<th>完成标志</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a href="#intuition">第一阶段：直觉</a></td>
-<td>看懂 loss 曲线之外的三类信号</td>
-<td>能提出一个可检验的故障假设</td>
-</tr>
-<tr>
-<td><a href="#implementation">第二阶段：实现诊断工具</a></td>
-<td>完成 TODO 1–6</td>
-<td>统计、梯度和绘图 checks 通过</td>
-</tr>
-<tr>
-<td><a href="#training">第三阶段：受控实验</a></td>
-<td>比较三组初始化</td>
-<td>只改变初始化，能用分布和比率解释结果</td>
-</tr>
-<tr>
-<td><a href="#derivations">第四阶段：公式推导</a></td>
-<td>实验后选读</td>
-<td>能解释 <code>log(V)</code>、tanh 饱和和 fan-in scaling</td>
-</tr>
-</tbody>
-</table>
-<h1 id="intuition">第一阶段 · loss 下降不一定代表健康</h1>
-<h2 id="一个可疑的开头">1. 一个可疑的开头</h2>
-<p>对 <code>V</code> 个字符，如果初始 logits 都接近 0，softmax
-接近均匀，初始 cross entropy 应接近 <code>log(V)</code>。</p>
-<p>如果输出层随机权重太大，模型会在没有任何依据时非常自信。真实字符可能只拿到很小概率，初始
-loss 就远高于
-<code>log(V)</code>。训练最初一段时间只是在撤销这种任意自信，而不是学习语言规律。</p>
-<p>所以看到异常初始 loss，先检查输出 logits，不要立刻扫学习率。</p>
-<h2 id="中间层可能卡住">2. 中间层可能“卡住”</h2>
-<p>隐藏层使用 tanh。当输出接近 <code>-1</code> 或 <code>1</code>
-时，曲线已经变平，梯度接近 0。即使总 loss
-还在缓慢下降，大量隐藏单元也可能已经饱和，后续学习会很慢。</p>
-<p>一个 loss 标量无法区分：</p>
-<ul>
-<li>大部分激活健康，只有少量离群值；</li>
-<li>整层激活都接近饱和；</li>
-<li>激活全部接近 0，几乎没有有效信号。</li>
-</ul>
-<p>因此要看分布、直方图和饱和比例。</p>
-<h2 id="梯度大不代表更新相对参数一定大">3.
-梯度大，不代表更新相对参数一定大</h2>
-<p>SGD 更新由 <code>learning_rate * gradient</code>
-决定。参数本身很大时，同样的梯度可能只带来很小的相对改变；参数很小时，同样更新可能把结构冲坏。</p>
-<p>本课因此分别测量：</p>
-<pre class="text"><code>forward：logits 和激活分布
-backward：各层梯度分布
-update：更新尺度相对于参数尺度</code></pre>
-<p>这些指标用于提出和验证假设，没有脱离架构与训练阶段的万能阈值。</p>
-<h1 id="implementation">第二阶段 · 先写诊断工具</h1>
-<h2 id="todo-1-权重尺度recommended_weight_std">TODO 1 ·
-权重尺度：<code>recommended_weight_std</code></h2>
-<p>本 Lab 使用规则：</p>
-<pre class="text"><code>std = gain / sqrt(fan_in)</code></pre>
-<p><code>fan_in</code>
-是一个输出单元接收的输入数量。它必须为正。<code>gain</code>
-根据非线性调整，tanh 常用 <code>5/3</code>。</p>
-<p>现在先把它当作控制初始激活尺度的规则；“为什么是平方根”留到<a
-href="#variance-derivation">后置推导</a>。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb3"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/03-diagnostics/check_lab03_diagnostics.py <span class="at">-k</span> weight_std</span></code></pre></div>
-<p>公开检查：<code>fan_in=25, gain=1</code> 时结果为
-<code>0.2</code>；<code>gain=5/3</code> 时为 <code>1/3</code>。</p>
-<h2 id="todo-2-描述一个张量tensor_statistics">TODO 2 ·
-描述一个张量：<code>tensor_statistics</code></h2>
-<p>返回普通 Python floats：</p>
-<pre class="text"><code>mean、std、min、max、zero_fraction</code></pre>
-<p>约定：</p>
-<ul>
-<li>使用总体标准差，即 <code>unbiased=False</code>。</li>
-<li>测量前 detach，不把诊断图表接进训练图。</li>
-<li>明确定义空张量行为，不能等到 NaN 才发现没有数据。</li>
-</ul>
-<p>运行：</p>
-<div class="sourceCode" id="cb5"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/03-diagnostics/check_lab03_diagnostics.py <span class="at">-k</span> tensor</span></code></pre></div>
-<p>对 <code>[-1, 0, 1, 0]</code>，均值是 0，总体标准差是
-<code>sqrt(0.5)</code>，零值比例是 <code>0.5</code>。</p>
-<h2 id="todo-3-测量-tanh-饱和tanh_saturation_fraction">TODO 3 · 测量
-tanh 饱和：<code>tanh_saturation_fraction</code></h2>
-<p>统计：</p>
-<div class="sourceCode" id="cb6"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>(activations.<span class="bu">abs</span>() <span class="op">&gt;</span> threshold)</span></code></pre></div>
-<p>所占比例。本 Lab 默认阈值为 <code>0.97</code>，并要求
-<code>0 &lt;= threshold &lt; 1</code>。正负两端都算饱和，所以要取绝对值。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb7"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/03-diagnostics/check_lab03_diagnostics.py <span class="at">-k</span> saturation</span></code></pre></div>
-<h2 id="todo-4-分层看梯度gradient_statistics">TODO 4 ·
-分层看梯度：<code>gradient_statistics</code></h2>
-<p>对每个已有 <code>.grad</code> 的参数复用
-<code>tensor_statistics</code>。如果请求的参数没有梯度，抛出清晰错误，不要静默跳过。</p>
-<p>比较有价值的通常不是“某层梯度是否小于某个固定数”，而是：</p>
-<ul>
-<li>相近层之间是否差几个数量级；</li>
-<li>是否大量梯度恰好为 0；</li>
-<li>前层与后层是否严重失衡；</li>
-<li>改变初始化后，同一 seed 下分布怎样变化。</li>
-</ul>
-<p>运行：</p>
-<div class="sourceCode" id="cb8"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/03-diagnostics/check_lab03_diagnostics.py <span class="at">-k</span> gradient</span></code></pre></div>
-<h2 id="todo-5-比较更新与参数update_to_data_ratio">TODO 5 ·
-比较更新与参数：<code>update_to_data_ratio</code></h2>
-<p>对参数 <code>p</code> 和学习率 <code>lr</code>，本 Lab 返回：</p>
-<pre class="text"><code>log10(std(lr * p.grad) / (std(p.data) + eps))</code></pre>
-<p>两者都使用总体标准差，并要求已有梯度。</p>
-<ul>
-<li>比率极小：更新相对于参数很慢。</li>
-<li>比率极大：更新可能破坏已学结构。</li>
-<li>具体合理范围依赖模型和训练阶段，应比较趋势与层间差异。</li>
-</ul>
-<p>公开检查中，<code>p=[-1,1]</code>、<code>grad=[-0.1,0.1]</code>、<code>lr=0.1</code>
-时，结果为 <code>-2</code>。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb10"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/03-diagnostics/check_lab03_diagnostics.py <span class="at">-k</span> update</span></code></pre></div>
-<h2 id="todo-6-保存分布图save_distribution_plot">TODO 6 ·
-保存分布图：<code>save_distribution_plot</code></h2>
-<p>把多个张量 detach 到 CPU，画带标签的重叠密度直方图，保存后关闭
-figure。图像用于观察整体分布和离群值，不替代前面的数值表。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb11"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/03-diagnostics/check_lab03_diagnostics.py</span></code></pre></div>
-<h1 id="training">第三阶段 · 用受控实验回答原因</h1>
-<h2 id="只改变初始化">1. 只改变初始化</h2>
-<p>复用 Lab 02 的同一个 MLP，比较：</p>
-<table>
-<thead>
-<tr>
-<th>Variant</th>
-<th style="text-align: right;">Hidden weight scale</th>
-<th style="text-align: right;">Output weight scale</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Bad</td>
-<td style="text-align: right;"><code>1.0</code></td>
-<td style="text-align: right;"><code>1.0</code></td>
-</tr>
-<tr>
-<td>Controlled</td>
-<td style="text-align: right;"><code>5/3 / sqrt(fan_in)</code></td>
-<td style="text-align: right;"><code>0.01</code></td>
-</tr>
-<tr>
-<td>Too small</td>
-<td style="text-align: right;"><code>0.01 / sqrt(fan_in)</code></td>
-<td style="text-align: right;"><code>0.001</code></td>
-</tr>
-</tbody>
-</table>
-<p>保持完全一致：</p>
-<ul>
-<li>数据 split 和 batch 顺序；</li>
-<li>网络结构；</li>
-<li>optimizer、学习率、训练步数；</li>
-<li>随机 seed 和评估方式。</li>
-</ul>
-<p>否则无法把差异归因于初始化。</p>
-<h2 id="按-forward-backward-update-收集证据">2. 按 forward → backward →
-update 收集证据</h2>
-<p>每组保存：</p>
-<ol type="1">
-<li>step 0 的 logits 分布与初始 loss。</li>
-<li>tanh 激活分布、直方图和饱和比例。</li>
-<li>训练中期的各层梯度标准差和零梯度比例。</li>
-<li>各层 update/data ratio。</li>
-<li>train/dev loss 曲线。</li>
-</ol>
-<p>在 <code>notes.md</code> 先写预测，再写结果。诊断顺序固定为：</p>
-<pre class="text"><code>建立均匀 loss 基线
--&gt; 看 forward 分布
--&gt; 看梯度
--&gt; 看更新尺度
--&gt; 只改变一个原因
--&gt; 用同一 seed 重跑</code></pre>
-<h2 id="结果怎样变成结论">3. 结果怎样变成结论</h2>
-<table>
-<thead>
-<tr>
-<th>观察</th>
-<th>可检验的假设</th>
-<th>下一项证据</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>初始 loss 远高于 <code>log(V)</code></td>
-<td>输出 logits 过大</td>
-<td>step 0 logits 分布</td>
-</tr>
-<tr>
-<td>tanh 大量接近 ±1</td>
-<td>隐藏预激活过大</td>
-<td>饱和比例与梯度</td>
-</tr>
-<tr>
-<td>前层梯度接近 0</td>
-<td>饱和或深层传播问题</td>
-<td>分层梯度对照</td>
-</tr>
-<tr>
-<td>几步后 loss 爆炸</td>
-<td>更新尺度过大</td>
-<td>update/data ratio</td>
-</tr>
-<tr>
-<td>激活全接近 0</td>
-<td>权重过小或路径失活</td>
-<td>激活 std 与梯度</td>
-</tr>
-</tbody>
-</table>
-<p>“loss 正常下降但大量 tanh
-饱和”就是本课要寻找的典型反例：一个标量改善了，内部训练动力学仍可能不健康。</p>
-<h1 id="derivations">第四阶段 · 公式推导（实验后选读）</h1>
-<h2 id="initial-loss-derivation">1. 为什么均匀分类的初始 loss 是
-<code>log(V)</code></h2>
-<p>若 <span class="math inline">\(V\)</span> 个类别每个概率都是 <span
-class="math inline">\(1/V\)</span>，真实类别的 NLL 为：</p>
-<p><span class="math display">\[
--\log(1/V)=\log V.
-\]</span></p>
-<p>每个样本都相同，平均后仍为 <span class="math inline">\(\log
-V\)</span>。若 logits 很大且真实类别不是模型偏爱的类别，<span
-class="math inline">\(p_y\)</span> 很小，<span
-class="math inline">\(-\log p_y\)</span> 就会高于这个基线。</p>
-<h2 id="tanh-饱和为什么让梯度变小">2. tanh 饱和为什么让梯度变小</h2>
-<p>令 <span class="math inline">\(h=\tanh(x)\)</span>：</p>
-<p><span class="math display">\[
-\frac{dh}{dx}=1-h^2.
-\]</span></p>
-<p>当 <span class="math inline">\(|h|\to1\)</span>，<span
-class="math inline">\(1-h^2\to0\)</span>。上游梯度传到预激活 <span
-class="math inline">\(x\)</span>
-时还要乘这一项，因此饱和单元向后传递的梯度很小。</p>
-<p>阈值 <code>0.97</code> 只是本 Lab
-的测量约定，不是数学上的绝对分界。</p>
-<h2 id="variance-derivation">3. 为什么权重标准差随
-<code>1/sqrt(fan_in)</code> 缩放</h2>
-<p>考虑一个预激活：</p>
-<p><span class="math display">\[
-z=\sum_{i=1}^{n}x_iw_i.
-\]</span></p>
-<p>在零均值、输入和权重相互独立、各项同分布的简化假设下：</p>
-<p><span class="math display">\[
-\operatorname{Var}(z)
-\approx n\,\operatorname{Var}(x)\operatorname{Var}(w).
-\]</span></p>
-<p>若希望 <span class="math inline">\(\operatorname{Var}(z)\)</span> 与
-<span class="math inline">\(\operatorname{Var}(x)\)</span>
-接近，就让：</p>
-<p><span class="math display">\[
-n\operatorname{Var}(w)\approx1
-\quad\Rightarrow\quad
-\operatorname{std}(w)\propto\frac1{\sqrt n}.
-\]</span></p>
-<p>这里的 <span class="math inline">\(n\)</span> 就是
-fan-in。真实网络中的相关性、非线性和训练过程会破坏这些简化假设，所以它是初始化设计原则，不是逐层方差永远不变的保证。</p>
-<h2 id="为什么比较-updatedata而不是只看梯度">4. 为什么比较
-update/data，而不是只看梯度</h2>
-<p>一次 SGD 更新为 <span class="math inline">\(\Delta
-p=-\eta\,p.grad\)</span>。参数尺度是 <span
-class="math inline">\(\operatorname{std}(p)\)</span>，更新尺度可用 <span
-class="math inline">\(\operatorname{std}(\eta\,p.grad)\)</span>
-表示，因此：</p>
-<p><span class="math display">\[
-r=\frac{\operatorname{std}(\eta\,p.grad)}
-{\operatorname{std}(p)+\varepsilon},
-\qquad
-\log_{10}r
-\]</span></p>
-<p>把相对尺度放到便于观察数量级的坐标上。它不直接告诉你 loss
-会升还是降，只提示更新相对于参数是否过小或过大。</p>
-<h2 id="自测">自测</h2>
-<ol type="1">
-<li>为什么 loss 下降仍可能伴随严重 tanh 饱和？</li>
-<li>为什么最终输出层常用更小初始化，而隐藏层不能全部置零？</li>
-<li>哪个指标区分“梯度大”和“相对参数的更新大”？</li>
-<li>为什么比较初始化时必须固定 batch 顺序和 seed？</li>
-<li>哪些结论需要跨层比较，不能只看一个张量？</li>
-</ol>
-<h2 id="阅读">阅读</h2>
-<ul>
-<li><a href="https://pytorch.org/docs/stable/nn.init.html">PyTorch
-initialization 文档</a></li>
-<li>Glorot &amp; Bengio, <em>Understanding the difficulty of training
-deep feedforward neural networks</em></li>
-<li>He et al., <em>Delving Deep into Rectifiers</em></li>
-</ul>
-<p>先对照文档理解 fan-in 和 gain；论文用于完成实验后的深入阅读。</p>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="btn" id="outlineToggle" aria-expanded="false" aria-controls="outlineDrawer">目录</button>
+      <span class="brand-title">初始化与训练诊断：给神经网络做一次全面体检</span>
+      <span class="brand-meta">02 · Makemore 从零构建语言模型 · Lecture 03</span>
+    </div>
+    <div class="topbar-right">
+      <span class="counter deck-only" id="topCounter">1 / 19</span>
+      <button type="button" class="btn btn-primary" id="modeToggle">切换为讲义滚动模式</button>
+    </div>
+  </header>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="outline-drawer" id="outlineDrawer" aria-label="Slide outline">
+    <div class="outline-header">
+      <span>讲义目录（19 页）</span>
+      <button type="button" class="btn" id="outlineClose">关闭</button>
+    </div>
+    <nav class="outline-list" id="outlineList">
+      <button type="button" class="outline-item is-active" data-slide="0"><span class="outline-num">01</span><span class="outline-text">初始化与训练诊断：给神经网络做一次全面体检</span></button><button type="button" class="outline-item" data-slide="1"><span class="outline-num">02</span><span class="outline-text">今天要解决的核心问题</span></button><button type="button" class="outline-item" data-slide="2"><span class="outline-num">03</span><span class="outline-text">诡异现象：为什么 Loss 从 28 暴跌到 3.3 却是坏消息？</span></button><button type="button" class="outline-item" data-slide="3"><span class="outline-num">04</span><span class="outline-text">用小学数学算一笔账：刚出生的模型 Loss“应该”是多少？</span></button><button type="button" class="outline-item" data-slide="4"><span class="outline-num">05</span><span class="outline-text">问题 1 破局：怎么让输出层“诚实地均匀猜测”？</span></button><button type="button" class="outline-item" data-slide="5"><span class="outline-num">06</span><span class="outline-text">隐藏杀手：初始 Loss 正常了，神经元为什么还在“假死”？</span></button><button type="button" class="outline-item" data-slide="6"><span class="outline-num">07</span><span class="outline-text">手算局部导数：饱和区怎么把梯度直接砍断？</span></button><button type="button" class="outline-item" data-slide="7"><span class="outline-num">08</span><span class="outline-text">追根溯源：为什么预激活值 z 会自己爆炸？</span></button><button type="button" class="outline-item" data-slide="8"><span class="outline-num">09</span><span class="outline-text">问题 2 破局：Kaiming 初始化与增益 gain</span></button><button type="button" class="outline-item" data-slide="9"><span class="outline-num">10</span><span class="outline-text">体检工具一：为什么 5 个数字能抓出 Loss 藏住的病？</span></button><button type="button" class="outline-item" data-slide="10"><span class="outline-num">11</span><span class="outline-text">体检工具二：一眼读懂激活分布直方图</span></button><button type="button" class="outline-item" data-slide="11"><span class="outline-num">12</span><span class="outline-text">体检工具三：梯度体检——前向正常，反向就一定畅通吗？</span></button><button type="button" class="outline-item" data-slide="12"><span class="outline-num">13</span><span class="outline-text">体检工具四（上）：一步改多少权重才算“刚刚好”？</span></button><button type="button" class="outline-item" data-slide="13"><span class="outline-num">14</span><span class="outline-text">体检工具四（下）：用 Update-to-Data Ratio 诊断学习率</span></button><button type="button" class="outline-item" data-slide="14"><span class="outline-num">15</span><span class="outline-text">全景追踪：Lab 03 字符 MLP 的张量形状与体检位点</span></button><button type="button" class="outline-item" data-slide="15"><span class="outline-num">16</span><span class="outline-text">现场对照实验：Naive vs Kaiming vs Tiny 实测体检单</span></button><button type="button" class="outline-item" data-slide="16"><span class="outline-num">17</span><span class="outline-text">系统化排障清单：训练异常时的 5 步体检顺序</span></button><button type="button" class="outline-item" data-slide="17"><span class="outline-num">18</span><span class="outline-text">工程避坑：写诊断代码最容易踩的 3 个 PyTorch 坑</span></button><button type="button" class="outline-item" data-slide="18"><span class="outline-num">19</span><span class="outline-text">本课核心收获、下课预告与 Lab 03 导览</span></button>
+    </nav>
+  </aside>
+
+  <main class="stage">
+    <div class="slides-container" id="slidesContainer">
+      <section class="slide slide-cover is-active" id="slide-1" data-index="0"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>1 / 19</span></div><div class="slide-body"><div class="cover-content"><div class="cover-eyebrow">02 · Makemore 从零构建语言模型 · Lecture 03</div><h1 class="cover-title">初始化与训练诊断：给神经网络做一次全面体检</h1><p class="cover-subtitle">告别只看 Loss 曲线的盲人摸象，用数据透视激活、梯度与参数更新</p><div class="cover-meta"><span class="cover-pill">共 19 页讲义</span><span class="cover-pill">支持 幻灯片模式 / 讲义滚动模式 切换</span></div></div></div></div></section><section class="slide" id="slide-2" data-index="1"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>2 / 19</span></div><div class="slide-body"><h1>今天要解决的核心问题</h1>
+<p>上一讲的 <code>lab02_mlp.py</code> 里，细心的同学一定注意到了初始化代码中的两处神秘缩放：</p>
+<ul><li>隐藏层 <code>W1</code> 乘了 <strong><code>(5 / 3) / √(T * E)</code></strong>；</li><li>输出层 <code>W2</code> 乘了 <strong><code>0.01</code></strong>，偏置 <code>b2</code> 设成了全 <strong><code>0</code></strong>。</li></ul>
+<p>这节课我们把这两个“魔法数字”彻底拆开，回答一个新手最容易忽略的问题：</p>
+<blockquote class="callout"><p><strong>如果直接用 <code>torch.randn</code> 随机初始化，明明 Loss 也在疯狂下降，网络内部到底哪里生病了？</strong></p></blockquote>
+<p>今天分四幕走完：</p>
+<ol><li><strong>初始 Loss 陷阱</strong>：为什么“曲棍球棒曲线”不是学得快，而是白白浪费算力？</li><li><strong>隐藏层杀手</strong>：<code>tanh</code> 饱和如何把梯度砍断，Kaiming 初始化如何救场？</li><li><strong>四件体检工具</strong>：统计量、直方图、梯度分布与更新比率（Update-to-Data Ratio）。</li><li><strong>排障清单与避坑</strong>：遇到训练异常怎么按顺序定位，避开 3 个 PyTorch 诊断暗坑。</li></ol></div></div></section><section class="slide" id="slide-3" data-index="2"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>3 / 19</span></div><div class="slide-body"><h1>诡异现象：为什么 Loss 从 28 暴跌到 3.3 却是坏消息？</h1>
+<p>如果你把 <code>W1</code>、<code>W2</code>、<code>b2</code> 全部直接用标准正态 <code>torch.randn</code> 初始化，画出来的 Loss 曲线往往非常唬人——前 100 步就从 <code>28.6</code> 垂直俯冲到 <code>3.5</code>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>Loss
+ 28 |*
+    |*
+ 15 | *
+    |  *
+  3 |   *___________________________   &lt;-- 像一根倒放的曲棍球棒 (Hockey-stick)
+  2 |                               *
+    +---------------------------------&gt; Steps</code></pre></figure>
+<p>很多初学者看到这种暴跌会非常开心：“哇，模型学得真快！”</p>
+<p>其实恰恰相反：<strong>前几千步的训练算力，全被浪费在“压扁一开始的荒谬大权重”上，模型根本还没开始认真学拼写规律！</strong></p></div></div></section><section class="slide" id="slide-4" data-index="3"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>4 / 19</span></div><div class="slide-body"><h1>用小学数学算一笔账：刚出生的模型 Loss“应该”是多少？</h1>
+<p>词表一共有 <strong><code>V = 27</code></strong> 个字符（26 个字母 + 1 个起止符 <code>.</code>）。</p>
+<p>一个刚初始化、还没见过任何数据的模型，最诚实的做法是<strong>对 27 个字符一视同仁</strong>，给每个字符分配完全相同的概率 <code>p = 1 / 27</code>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>均匀猜测的理论交叉熵 Loss：
+  L_uniform = -ln(1 / 27) = ln(27) ≈ 3.2958</code></pre></figure>
+<p>现在反过来算一下：<strong>初始 Loss = 28.6</strong> 意味着什么？</p>
+<ul><li>模型给正确答案分配的平均概率只有 <strong><code>e^(-28.6) ≈ 3.8 × 10⁻¹³</code></strong>（万亿分之一）！</li><li>与此同时，它却对某些毫不相干的错误字符给出了接近 <strong><code>100%</code></strong> 的极端自信！</li></ul>
+<blockquote class="callout"><p><strong>诊断第一原则</strong>：分类任务 Step 0 的初始 Loss 应该紧贴 <code>ln(V)</code>。只要远远高于它，说明你的输出层一出生就在盲目自信地胡言乱语。</p></blockquote></div></div></section><section class="slide" id="slide-5" data-index="4"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>5 / 19</span></div><div class="slide-body"><h1>问题 1 破局：怎么让输出层“诚实地均匀猜测”？</h1>
+<p>盲目自信的罪魁祸首，是输出层 <code>logits = h @ W2 + b2</code> 的数值太大。经过 <code>softmax</code> 的指数 <code>e^z</code> 放大后，一点点波动就会变成非黑即白的极端概率。</p>
+<p>拿一个 <strong>3 字符微型词表</strong>（假设正确答案是第 0 个字符）手算对比：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">方案</th><th style="text-align:center">输出层 <code>logits</code></th><th style="text-align:center"><code>softmax</code> 概率</th><th style="text-align:center">交叉熵 Loss</th><th style="text-align:left">诊断</th></tr></thead><tbody><tr><td style="text-align:left"><strong>直接 <code>randn</code></strong> (<code>std = 1.0</code>)</td><td style="text-align:center"><code>[-4.0, +6.0, +1.0]</code></td><td style="text-align:center"><code>[0.000045, 0.993, 0.0067]</code></td><td style="text-align:center"><strong><code>10.01</code></strong></td><td style="text-align:left">狂妄猜错，曲棍球棒开局</td></tr><tr><td style="text-align:left"><strong>受控初始化</strong> (<code>W2 × 0.01, b2 = 0</code>)</td><td style="text-align:center"><code>[-0.04, +0.06, +0.01]</code></td><td style="text-align:center"><code>[0.317, 0.350, 0.333]</code></td><td style="text-align:center"><strong><code>1.15</code></strong></td><td style="text-align:left">紧贴均匀理论值 <code>ln(3) ≈ 1.10</code></td></tr></tbody></table></div>
+<p><strong>两条立刻生效的规则</strong>：</p>
+<ul><li>把输出层偏置 <strong><code>b2</code> 初始化为全 <code>0</code></strong>（不要给任何字符预设偏心）；</li><li>把输出层权重 <strong><code>W2</code> 乘以极小数（如 <code>0.01</code>）</strong>——让 <code>logits</code> 挤在 <code>0</code> 附近，同时保留微小随机性以打破对称（不能直接把 <code>W2</code> 设为全 <code>0</code>）。</li></ul></div></div></section><section class="slide" id="slide-6" data-index="5"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>6 / 19</span></div><div class="slide-body"><h1>隐藏杀手：初始 Loss 正常了，神经元为什么还在“假死”？</h1>
+<p>把输出层调乖之后，初始 Loss 稳稳降到了 <code>3.30</code>。这时候可以放心训练了吗？</p>
+<p><strong>还不行！</strong> 掀开隐藏层的盖子，看看 <code>h = tanh(z)</code> 的输出曲线：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>tanh(z)
+ +1.0 |                  __________  &lt;-- 右侧饱和区：曲线几乎水平，斜率 ≈ 0
+      |                /
+  0.0 |--------------/-------------- z
+      |            /
+ -1.0 |__________/                   &lt;-- 左侧饱和区：曲线几乎水平，斜率 ≈ 0
+            -3   0   +3</code></pre></figure>
+<p>当送进 <code>tanh</code> 的预激活值 <code>z</code> 很大（比如 <code>z = +5</code> 或 <code>z = -5</code>）时，输出 <code>h</code> 会死死贴在 <code>+1.0</code> 或 <code>-1.0</code> 的墙面上——哪怕输入稍微变大变小，输出也纹丝不动。</p>
+<p>这种贴死在两端的现象，叫做 <strong>激活饱和（Saturation）</strong>。</p></div></div></section><section class="slide" id="slide-7" data-index="6"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>7 / 19</span></div><div class="slide-body"><h1>手算局部导数：饱和区怎么把梯度直接砍断？</h1>
+<p>为什么贴在 <code>±1</code> 的墙上如此致命？看反向传播经过 <code>tanh</code> 时的局部导数：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>d(tanh(z)) / dz  =  1 - tanh(z)²  =  1 - h²</code></pre></figure>
+<p>代入 4 个真实数字，亲眼看梯度是怎么一步步消失的：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">预激活值 <code>z</code></th><th style="text-align:center">激活输出 <code>h = tanh(z)</code></th><th style="text-align:center">局部导数 <code>1 - h²</code></th><th style="text-align:center">梯度保留比例</th><th style="text-align:left">状态</th></tr></thead><tbody><tr><td style="text-align:center"><code>0.0</code></td><td style="text-align:center"><code>0.000</code></td><td style="text-align:center"><code>1.000</code></td><td style="text-align:center"><strong>100%</strong></td><td style="text-align:left">梯度完全畅通</td></tr><tr><td style="text-align:center"><code>1.0</code></td><td style="text-align:center"><code>0.762</code></td><td style="text-align:center"><code>0.420</code></td><td style="text-align:center"><strong>42%</strong></td><td style="text-align:left">健康工作区</td></tr><tr><td style="text-align:center"><code>2.1</code></td><td style="text-align:center"><code>0.970</code></td><td style="text-align:center"><code>0.059</code></td><td style="text-align:center"><strong>5.9%</strong></td><td style="text-align:left">触及饱和警戒线 <code>abs(h) &gt; 0.97</code></td></tr><tr><td style="text-align:center"><code>4.0</code></td><td style="text-align:center"><code>0.999</code></td><td style="text-align:center"><code>0.0013</code></td><td style="text-align:center"><strong>0.13%</strong></td><td style="text-align:left"><strong>神经元假死</strong>，梯度几乎归零</td></tr></tbody></table></div>
+<blockquote class="callout"><p><strong>衡量指标 <code>tanh_saturation_fraction</code></strong>：统计一层中满足 <code>|h| &gt; 0.97</code> 的神经元占比。如果超过 50%，反向传播到这里就会被砍掉九成以上梯度，表面上在跑，实际上大半神经元已经躺平。</p></blockquote></div></div></section><section class="slide" id="slide-8" data-index="7"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>8 / 19</span></div><div class="slide-body"><h1>追根溯源：为什么预激活值 <code>z</code> 会自己爆炸？</h1>
+<p>为什么我们明明是用“看起来很温和”的 <code>N(0, 1)</code> 初始化权重 <code>W1</code>，算出来的 <code>z</code> 却动不动飙到 <code>±10</code>？</p>
+<p>拿我们的字符 MLP（<code>T = 3, E = 10 → fan_in = 30</code>）手算一次加权和：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>z = w_1·x_1 + w_2·x_2 + ... + w_30·x_30</code></pre></figure>
+<p>假设每个输入 <code>x_i</code> 和权重 <code>w_i</code> 彼此独立，均值都是 <code>0</code>、方差都是 <code>1</code>：</p>
+<ul><li>每一项乘积的方差：<code>Var(w_i · x_i) = Var(w_i) × Var(x_i) = 1 × 1 = 1</code></li><li>30 个独立变量相加，<strong>方差直接叠加</strong>：</li></ul>
+<figure class="diagram-box"><pre class="diagram-pre"><code>Var(z) = 1 + 1 + ... + 1  (共 30 项)  =  30
+std(z) = √30 ≈ 5.48</code></pre></figure>
+<p><strong>真相大白！</strong> <code>std(z) ≈ 5.48</code> 意味着大部分 <code>z</code> 都落在 <code>[-10, +10]</code>，而 <code>tanh</code> 只要 <code>|z| &gt; 2.1</code> 就已经饱和了。<strong>层越宽（<code>fan_in</code> 越大），不缩放权重就越容易把整层直接拍死在 <code>±1</code> 上！</strong></p></div></div></section><section class="slide" id="slide-9" data-index="8"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>9 / 19</span></div><div class="slide-body"><h1>问题 2 破局：Kaiming 初始化与增益 <code>gain</code></h1>
+<p>既然 <code>fan_in</code> 个数相加会把标准差放大 <code>√fan_in</code> 倍，最直接的解药就是：<strong>初始化权重时，先主动除以 <code>√fan_in</code>！</strong></p>
+<ul><li>光除以 <code>√fan_in</code> 可以让线性输出 <code>z</code> 保持 <code>std ≈ 1.0</code>；</li><li>但紧接着 <code>tanh</code> 会把两端往里挤压，输出方差又会被压小一点；</li><li>所以再乘一个补偿系数 <strong><code>gain</code>（增益）</strong>，这就是经典的 <strong>Kaiming（何恺明）初始化</strong>：</li></ul>
+<figure class="diagram-box"><pre class="diagram-pre"><code>std(W) = gain / √fan_in</code></pre></figure>
+<p>常见激活函数的推荐 <code>gain</code>（以 <code>fan_in = 30</code> 为例）：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">激活函数</th><th style="text-align:center">推荐 <code>gain</code></th><th style="text-align:left">为什么要这个值</th><th style="text-align:center"><code>fan_in = 30</code> 推荐 <code>std</code></th></tr></thead><tbody><tr><td style="text-align:left">线性层（无激活）</td><td style="text-align:center"><code>1.0</code></td><td style="text-align:left">无压缩，原样保持</td><td style="text-align:center"><code>1.0 / √30 ≈ 0.1826</code></td></tr><tr><td style="text-align:left"><strong><code>Tanh</code></strong></td><td style="text-align:center"><strong><code>5 / 3 ≈ 1.667</code></strong></td><td style="text-align:left">补偿 <code>tanh</code> 两端挤压</td><td style="text-align:center"><strong><code>(5/3) / √30 ≈ 0.3043</code></strong></td></tr><tr><td style="text-align:left"><code>ReLU</code></td><td style="text-align:center"><code>√2 ≈ 1.414</code></td><td style="text-align:left">补偿负半轴归零砍掉一半方差</td><td style="text-align:center"><code>1.414 / √30 ≈ 0.2582</code></td></tr></tbody></table></div></div></div></section><section class="slide" id="slide-10" data-index="9"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>10 / 19</span></div><div class="slide-body"><h1>体检工具一：为什么 5 个数字能抓出 Loss 藏住的病？</h1>
+<p>如果有人问：“既然权重太大容易饱和，那我把所有权重初始化得超级小（比如 <code>0.001</code>）不就彻底不饱和了吗？”</p>
+<p>看看这种 <strong>Tiny Init</strong> 在 Step 0 的表面成绩：</p>
+<ul><li>初始 Loss = <strong><code>3.30</code></strong>（完美贴近 <code>ln(27)</code>！）</li><li><code>tanh</code> 饱和率 = <strong><code>0.0%</code></strong>（一个饱和神经元都没有！）</li></ul>
+<p>光看这两项，你甚至会以为它比 Kaiming 还要好。但一测 <strong><code>tensor_statistics(h)</code></strong>，立刻露馅：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">{
+    &quot;mean&quot;: -0.0000,         # 均值靠近 0
+    &quot;std&quot;:   0.0100,         # ◀── 抓到了！全部激活值挤在 [-0.02, +0.02]
+    &quot;min&quot;:  -0.0412,
+    &quot;max&quot;:   0.0398,
+    &quot;zero_fraction&quot;: 0.0000, # 精确为 0 的占比（查 ReLU 死亡尤其有用）
+}</code></pre></div>
+<blockquote class="callout"><p><strong>核心洞见</strong>：在 <code>0</code> 附近 <code>tanh(z) ≈ z</code> 是一条直线。权重过小虽然“零饱和”，却让隐藏层失去了非线性能力，信号逐层萎缩！</p></blockquote></div></div></section><section class="slide" id="slide-11" data-index="10"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>11 / 19</span></div><div class="slide-body"><h1>体检工具二：一眼读懂激活分布直方图</h1>
+<p>把整层的 <code>tanh</code> 激活值画成密度直方图，三种初始化的健康度一秒分出高下：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>1) Naive Init (std=1.0)             2) Tiny Init (过小)                3) Kaiming Init (5/3 / √fan_in)
+   双峰 U 型：大片拍在 -1 和 +1        中间针刺：全部挤死在 0 附近         饱满钟形：平滑覆盖 (-1, +1)
+  |                                   |         *                        |       *****
+  |*                       *          |        ***                       |     *********
+  |*                       *          |        ***                       |   *************
+  |**                     **          |       *****                      | *****************
+  +-------------------------          +-------------------------         +-------------------------
+ -1            0           +1        -1         0             +1        -1         0             +1
+  饱和率 ~70%（梯度被斩断）            饱和率 0%，退化成线性              饱和率 ~20%，非线性与梯度兼得</code></pre></figure>
+<ul><li><strong>双峰 U 型</strong>：过饱和 → 缩小隐藏层初始化标准差。</li><li><strong>中间针刺</strong>：欠激活 → 增大隐藏层初始化标准差。</li><li><strong>饱满钟形</strong>：理想状态 → 既有足够非线性表达，又有充沛导数传回梯度。</li></ul></div></div></section><section class="slide" id="slide-12" data-index="11"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>12 / 19</span></div><div class="slide-body"><h1>体检工具三：梯度体检——前向正常，反向就一定畅通吗？</h1>
+<p>前向激活看着挺顺眼，反向传播就一定没问题吗？未必！</p>
+<p>每次 <code>loss.backward()</code> 之后，我们需要用 <strong><code>gradient_statistics</code></strong> 给每一层参数的 <code>.grad</code> 做一次反向听诊：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>前向传播:  Embedding ──► W1 ──► tanh ──► W2 ──► Loss
+反向传播:  Embedding ◀── W1 ◀── tanh ◀── W2 ◀── Loss
+                       (逐层检查 grad.std 是否在合理量级)</code></pre></figure>
+<p><strong>梯度体检能第一时间抓出 3 类隐蔽故障</strong>：</p>
+<ol><li><strong>梯度消失（Vanishing）</strong>：越靠近输入层（<code>W1</code>、<code>emb</code>），<code>grad.std</code> 比输出层小好几个数量级，浅层几乎不学习。</li><li><strong>梯度爆炸（Exploding）</strong>：<code>grad.std</code> 逐层放大，很快溢出成 <code>inf</code> 或 <code>NaN</code>。</li><li><strong>静默断图（<code>param.grad is None</code>）</strong>：最坑的工程 Bug！某个参数忘记接入计算图或中途被误 <code>.detach()</code>，训练不报错但永远不更新——我们的检查函数遇到 <code>grad is None</code> 直接抛 <code>ValueError</code> 报警。</li></ol></div></div></section><section class="slide" id="slide-13" data-index="12"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>13 / 19</span></div><div class="slide-body"><h1>体检工具四（上）：一步改多少权重才算“刚刚好”？</h1>
+<p>只看 <code>grad.std</code> 有个麻烦：有的层权重本身很大（<code>std ≈ 1.0</code>），有的层权重很小（<code>std ≈ 0.01</code>），直接比较梯度大小并不公平。</p>
+<p>换一个更直观的问题：<strong>“这一步 SGD 更新，把参数改动的幅度，占参数自己原本大小的几分之几？”</strong></p>
+<p>用最朴素的数字想一想：</p>
+<ul><li>假设某个参数现在的典型大小是 <strong><code>1.0</code></strong>；</li><li>如果每走一步，我们把它微调 <strong><code>0.001</code></strong>（也就是原本大小的 <strong>千分之一</strong>）；</li><li>那么大约走 <strong><code>~1,000</code> 步</strong>，参数就能完成一次实质性的演变——既不会一步扯断，也不会一万年不动！</li></ul>
+<figure class="diagram-box"><pre class="diagram-pre"><code>理想单步比例 = |单步更新量| / |参数本身大小| ≈ 0.001 / 1.0 = 10⁻³
+取以 10 为底的对数：log10(10⁻³) = -3.0</code></pre></figure>
+<blockquote class="callout"><p>这就是 Andrej Karpathy 在 makemore 中最爱用的跨层黄金指标：<strong>Update-to-Data Ratio ≈ <code>-3.0</code></strong>！</p></blockquote></div></div></section><section class="slide" id="slide-14" data-index="13"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>14 / 19</span></div><div class="slide-body"><h1>体检工具四（下）：用 Update-to-Data Ratio 诊断学习率</h1>
+<p>把刚才的直觉写成标准公式（<code>update_to_data_ratio</code>）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>ratio = log10( std(lr * grad) / (std(parameter) + eps) )</code></pre></figure>
+<p>以后无论网络有多少层、每层权重多大，都可以直接对照这张刻度尺：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center"><code>update_to_data_ratio</code></th><th style="text-align:center">换算成单步改动比例</th><th style="text-align:left">诊断结论与调整动作</th></tr></thead><tbody><tr><td style="text-align:center"><strong><code>≈ -3.0</code></strong></td><td style="text-align:center"><strong>~0.1%（千分之一）</strong></td><td style="text-align:left"><strong>健康甜点区！</strong> 稳步收敛，不震荡也不卡死</td></tr><tr><td style="text-align:center"><code>&lt; -4.5</code>（如 <code>-5.2</code>）</td><td style="text-align:center"><code>&lt; 0.003%</code></td><td style="text-align:left"><strong>步子太小</strong>：学习率过低或该层梯度消失，需调大 <code>lr</code></td></tr><tr><td style="text-align:center"><code>&gt; -1.5</code>（如 <code>-0.8</code>）</td><td style="text-align:center"><code>&gt; 3% ~ 15%</code></td><td style="text-align:left"><strong>步子太大</strong>：权重剧烈震荡、Loss 容易发散，需调小 <code>lr</code></td></tr></tbody></table></div>
+<blockquote class="callout"><p><strong>跨层体检技巧</strong>：如果发现输出层 <code>W2</code> 在 <code>-1.0</code> 而隐藏层 <code>W1</code> 在 <code>-4.5</code>，说明两层学习节奏严重失衡——根源往往是两层初始化尺度没对齐（比如 <code>W2</code> 缩得太小而学习率又没配合）。</p></blockquote></div></div></section><section class="slide" id="slide-15" data-index="14"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>15 / 19</span></div><div class="slide-body"><h1>全景追踪：Lab 03 字符 MLP 的张量形状与体检位点</h1>
+<p>在 <code>lab03_diagnostics.py</code> 的对比演示中，我们固定配置 <strong><code>B=64, T=3, E=10, H=200, V=27</code></strong>，每一步的张量形状与对应的体检探针一一对应：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">计算步骤</th><th style="text-align:left">张量 / 参数</th><th style="text-align:center">张量形状</th><th style="text-align:left">探针与体检目标</th></tr></thead><tbody><tr><td style="text-align:left">1. 查词向量</td><td style="text-align:left"><code>emb[xb]</code></td><td style="text-align:center"><code>(64, 3, 10)</code></td><td style="text-align:left">检查 <code>emb.grad</code> 是否断图</td></tr><tr><td style="text-align:left">2. 拼接上下文</td><td style="text-align:left"><code>emb_x</code></td><td style="text-align:center"><code>(64, 30)</code></td><td style="text-align:left">确定隐藏层 <code>fan_in = 30</code></td></tr><tr><td style="text-align:left">3. 隐藏线性层</td><td style="text-align:left"><code>h_preact = emb_x @ W1 + b1</code></td><td style="text-align:center"><code>(64, 200)</code></td><td style="text-align:left">Kaiming 控制前向方差不爆炸</td></tr><tr><td style="text-align:left">4. 非线性激活</td><td style="text-align:left"><code>h = tanh(h_preact)</code></td><td style="text-align:center"><code>(64, 200)</code></td><td style="text-align:left"><code>tensor_statistics</code> + <code>tanh_saturation_fraction</code> + 直方图</td></tr><tr><td style="text-align:left">5. 输出打分</td><td style="text-align:left"><code>logits = h @ W2 + b2</code></td><td style="text-align:center"><code>(64, 27)</code></td><td style="text-align:left">检查初始 Loss 是否贴近 <code>ln(27) ≈ 3.30</code></td></tr><tr><td style="text-align:left">6. 反向传播</td><td style="text-align:left"><code>W1.grad</code>, <code>W2.grad</code></td><td style="text-align:center"><code>(30, 200)</code>, <code>(200, 27)</code></td><td style="text-align:left"><code>gradient_statistics</code> + <code>update_to_data_ratio</code></td></tr></tbody></table></div></div></div></section><section class="slide" id="slide-16" data-index="15"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>16 / 19</span></div><div class="slide-body"><h1>现场对照实验：Naive vs Kaiming vs Tiny 实测体检单</h1>
+<p>在完全相同的 <code>B = 64</code> 字符批次、<code>lr = 0.1</code> 和随机种子下，运行 <code>lab03_diagnostics.py</code> 得到三组真实体检结果：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">实验组</th><th style="text-align:center"><code>W1</code> 初始 <code>std</code></th><th style="text-align:center"><code>W2</code> 初始 <code>std</code></th><th style="text-align:center">初始 Loss</th><th style="text-align:center"><code>tanh</code> 激活 <code>std</code></th><th style="text-align:center"><code>tanh</code> 饱和率</th><th style="text-align:left">诊断结论</th></tr></thead><tbody><tr><td style="text-align:left"><strong>Naive Init</strong></td><td style="text-align:center"><code>1.0</code></td><td style="text-align:center"><code>1.0</code></td><td style="text-align:center"><strong><code>28.64</code></strong></td><td style="text-align:center"><code>0.925</code></td><td style="text-align:center"><strong><code>69.9%</code></strong></td><td style="text-align:left">曲棍球棒开局 + 七成神经元假死</td></tr><tr><td style="text-align:left"><strong>Kaiming Init</strong></td><td style="text-align:center"><code>0.304</code></td><td style="text-align:center"><code>0.01</code></td><td style="text-align:center"><strong><code>3.32</code></strong></td><td style="text-align:center"><strong><code>0.757</code></strong></td><td style="text-align:center"><strong><code>20.7%</code></strong></td><td style="text-align:left">初始诚实、分布饱满、梯度健康</td></tr><tr><td style="text-align:left"><strong>Tiny Init</strong></td><td style="text-align:center"><code>0.0018</code></td><td style="text-align:center"><code>0.001</code></td><td style="text-align:center"><code>3.30</code></td><td style="text-align:center"><strong><code>0.010</code></strong></td><td style="text-align:center"><code>0.0%</code></td><td style="text-align:left">表面正常，实则挤成一团退化为线性</td></tr></tbody></table></div>
+<p>同时程序还会自动把三组激活分布画成叠加直方图，保存到 <code>02-makemore/03-diagnostics/artifacts/init_comparison.png</code>，一眼就能看到 U 型、钟形、针刺三种形态的对比！</p></div></div></section><section class="slide" id="slide-17" data-index="16"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>17 / 19</span></div><div class="slide-body"><h1>系统化排障清单：训练异常时的 5 步体检顺序</h1>
+<p>以后训练任何深度学习模型，只要觉得 Loss 怪怪的，不要盲目乱改超参数，按这 5 步从表及里排查：</p>
+<ol><li><strong>查 Step 0 初始 Loss</strong>：是否接近理论随机值（分类为 <code>ln(V)</code>）？偏高就先缩小输出层权重、把输出层偏置归零。</li><li><strong>查激活统计量与饱和率</strong>：<code>tanh</code> 看 <code>|h| &gt; 0.97</code> 占比，<code>ReLU</code> 看 <code>zero_fraction</code>；过饱和或全挤在 0 附近就检查 Kaiming <code>fan_in</code> 缩放。</li><li><strong>查逐层梯度标准差</strong>：确认没有 <code>grad is None</code> 的断图参数，且 <code>grad.std</code> 没有跨层暴跌或暴涨。</li><li><strong>查 Update-to-Data Ratio</strong>：整体瞄准 <code>-3.0</code> 附近；偏高降 <code>lr</code>，偏低升 <code>lr</code>，层间悬殊查初始化对齐。</li><li><strong>一次只改一个变量</strong>：固定随机种子和数据批次，用几十步快速验证假设，绝不靠碰运气。</li></ol></div></div></section><section class="slide" id="slide-18" data-index="17"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>18 / 19</span></div><div class="slide-body"><h1>工程避坑：写诊断代码最容易踩的 3 个 PyTorch 坑</h1>
+<p>概念全部打通后，把写体检工具时最常踩的 3 个工程坑单独拎出来避雷：</p>
+<p><strong>坑 1：统计激活或梯度前忘了 <code>.detach()</code></strong></p>
+<ul><li>诊断代码只是旁观者。不 <code>.detach()</code> 会把 <code>mean/std</code> 计算挂进 autograd 计算图，白占显存甚至破坏二次求导。</li></ul>
+<p><strong>坑 2：用默认 <code>std()</code>（即 <code>unbiased=True</code>）算单元素张量 → <code>NaN</code>！</strong></p>
+<ul><li>样本标准差分母是 <code>N - 1</code>，当 <code>N = 1</code> 时直接触发 <code>0 / 0 = NaN</code>。统一使用总体标准差 <strong><code>std(unbiased=False)</code></strong>，既安全又和下一讲 BatchNorm 定义完全一致。</li></ul>
+<p><strong>坑 3：用 <code>plt.figure()</code> 保存图片，在 macOS / 服务器上卡死弹窗</strong></p>
+<ul><li><code>matplotlib.pyplot</code> 默认可能拉起 GUI 窗口。无头保存图片应直接使用面向对象 API：</li></ul>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">fig = Figure(figsize=(8.0, 4.5))
+FigureCanvasAgg(fig)  # 纯内存渲染，绝不弹窗、不污染全局状态</code></pre></div></div></div></section><section class="slide" id="slide-19" data-index="18"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>19 / 19</span></div><div class="slide-body"><h1>本课核心收获、下课预告与 Lab 03 导览</h1>
+<p><strong>本课 4 条带走的核心直觉</strong>：</p>
+<ol><li><strong>Loss 下降 ≠ 训练健康</strong>：初始 Loss 远高于 <code>ln(V)</code> 只会制造浪费算力的曲棍球棒曲线。</li><li><strong>饱和是无声杀手</strong>：宽网络不按 <code>1 / √fan_in</code> 缩放，预激活方差按 <code>fan_in</code> 爆炸，把 <code>tanh</code> 拍死在导数 <code>≈ 0</code> 的两端。</li><li><strong>Kaiming + 输出缩放</strong>：<code>W1</code> 用 <code>gain / √fan_in</code>（<code>tanh</code> 取 <code>5/3</code>）稳住隐藏层，<code>W2 × 0.01, b2 = 0</code> 稳住初始 logits。</li><li><strong>用数据代替猜测</strong>：5 项统计量、饱和率、直方图、梯度统计与 Update-to-Data Ratio（<code>≈ -3.0</code>）组成完整听诊器。</li></ol>
+<blockquote class="callout"><p><strong>下课预告（Lecture 04 · BatchNorm 批归一化）</strong>： Kaiming 初始化能把 <strong>Step 0</strong> 调得很完美，但如果把网络堆到 4 层、8 层、20 层，训练跑起来之后各层分布还是会慢慢漂移。下一讲我们给每一层直接装上“自动稳压器”——从零手写 <strong>BatchNorm1d</strong>！</p></blockquote>
+<div class="code-block"><span class="code-lang">bash</span><pre><code class="language-bash"># 一键运行三组初始化对照实验，并生成 artifacts/init_comparison.png
+uv run python 02-makemore/03-diagnostics/lab03_diagnostics.py
+
+# 运行全部单元测试验证 6 个诊断工具函数
+uv run pytest -q 02-makemore/03-diagnostics/check_lab03_diagnostics.py</code></pre></div>
+<p>打开 <a href="lab03_diagnostics.py">lab03_diagnostics.py</a>，顺着代码里的 <strong>6 个 <code>【重点环节】</code></strong> 对照本讲精读即可。</p></div></div></section>
+    </div>
+  </main>
+
+  <footer class="deck-footer deck-only" aria-label="Slide navigation">
+    <button type="button" class="btn" id="prevBtn">← 上一页</button>
+    <span class="counter" id="bottomCounter">1 / 19</span>
+    <button type="button" class="btn" id="nextBtn">下一页 →</button>
+    <span class="deck-hint">键盘 ← / → / Space 翻页</span>
+  </footer>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const outlineItems = Array.from(document.querySelectorAll('.outline-item'));
+  const progressFill = document.getElementById('progressFill');
+  const topCounter = document.getElementById('topCounter');
+  const bottomCounter = document.getElementById('bottomCounter');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const modeToggle = document.getElementById('modeToggle');
+  const outlineToggle = document.getElementById('outlineToggle');
+  const outlineClose = document.getElementById('outlineClose');
+  const outlineDrawer = document.getElementById('outlineDrawer');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+  const total = slides.length;
+  let current = 0;
+  let mode = 'deck';
+
+  function loadSavedMode() {
+    try {
+      const saved = localStorage.getItem('makemore_slides_mode');
+      if (saved === 'scroll' || saved === 'deck') return saved;
+    } catch (_) {}
+    return 'deck';
+  }
+
+  function saveMode(nextMode) {
+    try {
+      localStorage.setItem('makemore_slides_mode', nextMode);
+    } catch (_) {}
+  }
+
+  function setDrawer(open) {
+    outlineDrawer.classList.toggle('is-open', open);
+    drawerBackdrop.classList.toggle('is-open', open);
+    outlineToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateUI() {
+    slides.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    outlineItems.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    const label = (current + 1) + ' / ' + total;
+    topCounter.textContent = label;
+    bottomCounter.textContent = label;
+    prevBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= total - 1;
+    if (mode === 'deck') {
+      const pct = total > 1 ? ((current + 1) / total) * 100 : 100;
+      progressFill.style.width = pct.toFixed(2) + '%';
+    }
+  }
+
+  function goTo(index, updateHash) {
+    const clamped = Math.max(0, Math.min(total - 1, index));
+    current = clamped;
+    updateUI();
+    if (mode === 'scroll') {
+      slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    if (updateHash !== false) {
+      history.replaceState(null, '', '#slide-' + (current + 1));
+    }
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    root.setAttribute('data-mode', mode);
+    modeToggle.textContent = mode === 'deck' ? '切换为讲义滚动模式' : '切换为幻灯片模式';
+    saveMode(mode);
+    updateUI();
+    if (mode === 'scroll') {
+      updateScrollProgress();
+      requestAnimationFrame(() => {
+        slides[current].scrollIntoView({ behavior: 'instant', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
+
+  function updateScrollProgress() {
+    if (mode !== 'scroll') return;
+    const doc = document.documentElement;
+    const scrollable = doc.scrollHeight - window.innerHeight;
+    const pct = scrollable > 0 ? Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)) : 100;
+    progressFill.style.width = pct.toFixed(2) + '%';
+  }
+
+  function jumpToHash(rawHash) {
+    if (!rawHash || rawHash === '#') return false;
+    const id = decodeURIComponent(rawHash.slice(1));
+    const slideMatch = /^slide-(\d+)$/.exec(id);
+    if (slideMatch) {
+      goTo(parseInt(slideMatch[1], 10) - 1, false);
+      return true;
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const parentSlide = target.closest('.slide');
+      if (parentSlide) {
+        const idx = parseInt(parentSlide.dataset.index || '0', 10);
+        goTo(idx, false);
+        if (mode === 'scroll') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  prevBtn.addEventListener('click', () => goTo(current - 1));
+  nextBtn.addEventListener('click', () => goTo(current + 1));
+  modeToggle.addEventListener('click', () => setMode(mode === 'deck' ? 'scroll' : 'deck'));
+  outlineToggle.addEventListener('click', () => setDrawer(!outlineDrawer.classList.contains('is-open')));
+  outlineClose.addEventListener('click', () => setDrawer(false));
+  drawerBackdrop.addEventListener('click', () => setDrawer(false));
+
+  outlineItems.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.slide || '0', 10);
+      setDrawer(false);
+      goTo(idx);
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (jumpToHash(href)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = (event.target && event.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (event.key === 'Escape') {
+      setDrawer(false);
+      return;
+    }
+    if (mode !== 'deck') return;
+
+    if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+      event.preventDefault();
+      goTo(current + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      goTo(current - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goTo(total - 1);
+    }
+  });
+
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  window.addEventListener('hashchange', () => jumpToHash(window.location.hash));
+
+  setMode(loadSavedMode());
+  jumpToHash(window.location.hash);
+})();
+</script>
 </body>
 </html>

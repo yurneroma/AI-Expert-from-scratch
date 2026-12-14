@@ -1,67 +1,37 @@
-# Lab 02 - Context MLP Language Model
+# Lecture 02 · Context MLP 语言模型
 
-## Objective
-
-复现 Bengio et al. (2003) 的核心结构：用固定长度 context 预测下一字符，并学习字符 embedding。
+复现 Bengio et al. (2003) 的神经概率语言模型核心结构：用固定长度上下文 `T` 预测下一个字符，并联合学习字符向量表 **Embedding `C`** 与两层 **MLP**。
 
 ```text
-indices -> embeddings -> concatenate -> Linear -> tanh -> Linear -> logits
+indices (B, T) -> C[X] (B, T, E) -> concat (B, T*E) -> Linear + tanh (B, H) -> Linear -> logits (B, V)
 ```
 
-## Before Coding
+## 学习资料
 
-不需要先通读 [自学讲义](slides.md)（[浏览器版](slides.html)），按阶段边读边做：
+- 课程讲义：[slides.md](slides.md)（14 页，面向零基础，含形状链、避坑指南与真实 NLL 对比）
+- 可运行代码：[lab02_mlp.py](lab02_mlp.py)（完整实现，按 `【重点环节 1/6】` 至 `【重点环节 6/6】` 标注）
+- 个人笔记：[notes.md](notes.md)
 
-1. 先读[直觉](slides.md#intuition)，手画一个名字的滑动 context。
-2. 进入[实现](slides.md#implementation)，依次完成 TODO 1–4 和对应检查。
-3. 进入[训练与实验](slides.md#training)，完成 TODO 5–6，再比较 context 和容量。
-4. 实验后按需阅读[公式与解释](slides.md#derivations)，不作为写代码的前置条件。
-
-在 `notes.md` 分阶段记录 word split 的理由、forward shape 和 train/dev 预测，不要等到全部理论读完才动手。
-
-## Student File
-
-`lab02_mlp.py`
-
-按 TODO 1-6 实现：
-
-1. `split_words`
-2. `build_context_dataset`
-3. `initialize_parameters`
-4. `mlp_logits` 和 `evaluate_mlp_loss`
-5. `train_mlp`
-6. `sample_mlp`
-
-## Staged Checks
+## 一键运行
 
 ```bash
-uv run pytest -q 02-makemore/02-mlp/check_lab02_mlp.py -k split
-uv run pytest -q 02-makemore/02-mlp/check_lab02_mlp.py -k dataset
-uv run pytest -q 02-makemore/02-mlp/check_lab02_mlp.py -k 'initialize or logits'
-uv run pytest -q 02-makemore/02-mlp/check_lab02_mlp.py -k 'train or sample'
+# 运行教学演示（"ab" 形状追踪 + 真实 names.txt 训练 2000 步与采样）
+uv run python 02-makemore/02-mlp/lab02_mlp.py
+
+# 运行全部单元测试
 uv run pytest -q 02-makemore/02-mlp/check_lab02_mlp.py
 ```
 
-## Required Experiments
+## 代码阅读路线（`lab02_mlp.py`）
 
-### Experiment A: Context length
+1. **`【重点环节 1/6】`** `split_words`：按完整名字切分 `train / dev / test`，防止验证集数据泄漏。
+2. **`【重点环节 2/6】`** `build_context_dataset`：用滑动窗口把每个名字展开为 `(N, T)` 与 `(N,)`。
+3. **`【重点环节 3/6】`** `initialize_parameters`：初始化 `C, W1, b1, W2, b2`，先缩放再 `requires_grad_()` 保证叶子张量。
+4. **`【重点环节 4/6】`** `mlp_logits` & `evaluate_mlp_loss`：完整前向传播（保留 `B=1` 维度）与无梯度 NLL 评估。
+5. **`【重点环节 5/6】`** `train_mlp`：可复现的 mini-batch SGD 训练循环。
+6. **`【重点环节 6/6】`** `sample_mlp`：从 `[., ..., .]` 出发的滑动窗口自回归采样。
 
-固定其他设置，比较 `block_size = 1, 2, 3, 5`。
+## 推荐延伸实验
 
-### Experiment B: Capacity
-
-比较两组结构：
-
-- small: embedding 2, hidden 50
-- larger: embedding 10, hidden 200
-
-记录 train/dev loss，判断欠拟合还是过拟合。
-
-## Definition of Done
-
-- [ ] 全部 Lab 02 checks 通过。
-- [ ] train/dev/test 分割可复现且无单词泄漏。
-- [ ] dev NLL 明显好于 bigram baseline。
-- [ ] 绘制 train/dev loss 曲线。
-- [ ] 用形状表解释一次 forward pass。
-
+- **上下文长度对比**：固定其他参数，比较 `block_size = 1, 2, 3, 5` 的 `train / dev NLL`。
+- **模型容量对比**：比较小模型 `(E=2, H=50)` 与大模型 `(E=10, H=200)`，观察欠拟合与过拟合趋势。

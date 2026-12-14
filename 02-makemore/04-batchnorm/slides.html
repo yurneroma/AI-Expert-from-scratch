@@ -1,559 +1,909 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN" xml:lang="zh-CN">
+<html lang="zh-CN" data-mode="deck">
 <head>
-  <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <title>BatchNorm 自学讲义</title>
-  <style>
-    html {
-      color: #1a1a1a;
-      background-color: #fdfdfd;
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从零手写 Batch Normalization：让深层神经网络稳如泰山</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-muted: #f2ede3;
+    --ink: #1e2328;
+    --ink-soft: #545c65;
+    --ink-faint: #7c848d;
+    --border: #e3dccf;
+    --border-strong: #cfc5b4;
+    --accent: #244872;
+    --accent-soft: #eaf0f7;
+    --warm: #b5541a;
+    --warm-soft: #fbf1e8;
+    --code-bg: #1e242c;
+    --code-ink: #edf1f5;
+    --diagram-bg: #f9f6ee;
+    --shadow: 0 14px 36px rgba(34, 28, 18, 0.08), 0 2px 8px rgba(34, 28, 18, 0.04);
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Consolas", "PingFang SC", monospace;
+    --topbar-h: 56px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(36, 72, 114, 0.12);
+    z-index: 50;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 5.26%;
+    background: linear-gradient(90deg, var(--accent), var(--warm));
+    transition: width 0.22s ease;
+  }
+
+  /* Top bar */
+  .topbar {
+    position: fixed;
+    top: 3px;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    background: rgba(255, 253, 249, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    z-index: 40;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-meta {
+    font-size: 12px;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .brand-meta { display: none; }
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: #1c3a5d;
+    border-color: #1c3a5d;
+  }
+
+  .counter {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    padding: 0 6px;
+    min-width: 58px;
+    text-align: center;
+  }
+
+  /* Outline drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 22, 25, 0.28);
+    z-index: 44;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .outline-drawer {
+    position: fixed;
+    top: calc(var(--topbar-h) + 3px);
+    left: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.08);
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+  }
+  .outline-drawer.is-open {
+    transform: translateX(0);
+  }
+  .outline-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .outline-list {
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .outline-item {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .outline-item:hover {
+    background: var(--surface-muted);
+    color: var(--ink);
+  }
+  .outline-item.is-active {
+    background: var(--accent-soft);
+    border-color: rgba(36, 72, 114, 0.22);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .outline-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    flex-shrink: 0;
+  }
+  .outline-item.is-active .outline-num {
+    color: var(--accent);
+  }
+
+  /* Main stage */
+  .stage {
+    padding-top: calc(var(--topbar-h) + 26px);
+    padding-bottom: 84px;
+    padding-left: 20px;
+    padding-right: 20px;
+    min-height: 100vh;
+  }
+
+  /* Deck Mode */
+  html[data-mode="deck"] .stage {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  html[data-mode="deck"] .slides-container {
+    width: 100%;
+    max-width: 960px;
+  }
+  html[data-mode="deck"] .slide {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    min-height: min(74vh, 660px);
+    padding: 36px 48px 44px;
+    animation: slideFade 0.18s ease;
+  }
+  html[data-mode="deck"] .slide.is-active {
+    display: block;
+  }
+  html[data-mode="deck"] .slide-cover {
+    display: none;
+  }
+  html[data-mode="deck"] .slide-cover.is-active {
+    display: flex;
+    align-items: center;
+  }
+  html[data-mode="deck"] .slide-cover .slide-inner {
+    width: 100%;
+  }
+  @keyframes slideFade {
+    from { opacity: 0.4; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scroll Mode */
+  html[data-mode="scroll"] .deck-only {
+    display: none !important;
+  }
+  html[data-mode="scroll"] .slides-container {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  html[data-mode="scroll"] .slide {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(34, 28, 18, 0.04);
+    padding: 30px 40px 36px;
+    scroll-margin-top: calc(var(--topbar-h) + 18px);
+  }
+
+  @media (max-width: 680px) {
+    html[data-mode="deck"] .slide,
+    html[data-mode="scroll"] .slide {
+      padding: 22px 20px 26px;
+      border-radius: 12px;
     }
-    body {
-      margin: 0 auto;
-      max-width: 36em;
-      padding-left: 50px;
-      padding-right: 50px;
-      padding-top: 50px;
-      padding-bottom: 50px;
-      hyphens: auto;
-      overflow-wrap: break-word;
-      text-rendering: optimizeLegibility;
-      font-kerning: normal;
+  }
+
+  /* Slide internal layout */
+  .slide-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.02em;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cover-content {
+    padding: 28px 0 12px;
+  }
+  .cover-eyebrow {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--warm);
+    background: var(--warm-soft);
+    border: 1px solid rgba(181, 84, 26, 0.22);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+  }
+  .cover-title {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    margin: 0 0 14px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .cover-subtitle {
+    font-size: 18px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+    max-width: 680px;
+  }
+  .cover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cover-pill {
+    font-size: 12px;
+    color: var(--ink-soft);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border-radius: 6px;
+  }
+
+  /* Typography */
+  .slide-body h1 {
+    font-size: 27px;
+    line-height: 1.32;
+    margin: 0 0 16px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .slide-body h2 {
+    font-size: 21px;
+    line-height: 1.38;
+    margin: 24px 0 12px;
+    color: var(--accent);
+  }
+  .slide-body h2:first-child {
+    margin-top: 0;
+  }
+  .slide-body h3 {
+    font-size: 17px;
+    line-height: 1.45;
+    margin: 18px 0 8px;
+    color: var(--ink);
+  }
+  .slide-body h4 {
+    font-size: 15px;
+    margin: 14px 0 6px;
+    color: var(--ink-soft);
+  }
+  .slide-body p {
+    margin: 0 0 14px;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  .slide-body ul, .slide-body ol {
+    margin: 0 0 16px;
+    padding-left: 24px;
+    font-size: 16px;
+  }
+  .slide-body li {
+    margin-bottom: 6px;
+  }
+  .slide-body strong {
+    color: #11161b;
+    font-weight: 600;
+  }
+  .slide-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .slide-body a:hover {
+    color: var(--warm);
+  }
+  .slide-body code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #2c3540;
+  }
+
+  /* Callout blockquote */
+  .callout {
+    margin: 16px 0;
+    padding: 14px 18px;
+    background: var(--warm-soft);
+    border-left: 4px solid var(--warm);
+    border-radius: 0 10px 10px 0;
+    color: var(--ink);
+  }
+  .callout p:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ASCII Diagram Box */
+  .diagram-box {
+    margin: 16px 0;
+    padding: 16px 20px;
+    background: var(--diagram-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .diagram-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #26313d;
+    white-space: pre;
+  }
+  .diagram-pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Code block */
+  .code-block {
+    position: relative;
+    margin: 16px 0;
+    background: var(--code-bg);
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2e3743;
+  }
+  .code-lang {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9aa7b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 16px 20px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--code-ink);
+  }
+  .code-block pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Tables */
+  .table-wrap {
+    margin: 16px 0;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--surface);
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  thead th {
+    background: var(--surface-muted);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+  tbody tr:hover td {
+    background: #faf7f0;
+  }
+
+  .slide-rule {
+    border: none;
+    border-top: 1px dashed var(--border-strong);
+    margin: 20px 0;
+  }
+
+  /* Deck bottom navigation bar */
+  .deck-footer {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 253, 249, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 24px rgba(34, 28, 18, 0.1);
+    z-index: 35;
+  }
+  .deck-hint {
+    font-size: 12px;
+    color: var(--ink-faint);
+    padding: 0 8px;
+  }
+  @media (max-width: 640px) {
+    .deck-hint { display: none; }
+  }
+
+  @media print {
+    .topbar, .progress-track, .outline-drawer, .drawer-backdrop, .deck-footer {
+      display: none !important;
     }
-    @media (max-width: 600px) {
-      body {
-        font-size: 0.9em;
-        padding: 12px;
-      }
-      h1 {
-        font-size: 1.8em;
-      }
-    }
-    @media print {
-      html {
-        background-color: white;
-      }
-      body {
-        background-color: transparent;
-        color: black;
-        font-size: 12pt;
-      }
-      p, h2, h3 {
-        orphans: 3;
-        widows: 3;
-      }
-      h2, h3, h4 {
-        page-break-after: avoid;
-      }
-    }
-    p {
-      margin: 1em 0;
-    }
-    a {
-      color: #1a1a1a;
-    }
-    a:visited {
-      color: #1a1a1a;
-    }
-    img {
-      max-width: 100%;
-    }
-    svg {
-      height: auto;
-      max-width: 100%;
-    }
-    h1, h2, h3, h4, h5, h6 {
-      margin-top: 1.4em;
-    }
-    h5, h6 {
-      font-size: 1em;
-      font-style: italic;
-    }
-    h6 {
-      font-weight: normal;
-    }
-    ol, ul {
-      padding-left: 1.7em;
-      margin-top: 1em;
-    }
-    li > ol, li > ul {
-      margin-top: 0;
-    }
-    blockquote {
-      margin: 1em 0 1em 1.7em;
-      padding-left: 1em;
-      border-left: 2px solid #e6e6e6;
-      color: #606060;
-    }
-    code {
-      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
-      font-size: 85%;
-      margin: 0;
-      hyphens: manual;
-    }
-    pre {
-      margin: 1em 0;
-      overflow: auto;
-    }
-    pre code {
+    .stage {
       padding: 0;
-      overflow: visible;
-      overflow-wrap: normal;
     }
-    .sourceCode {
-     background-color: transparent;
-     overflow: visible;
+    .slide {
+      display: block !important;
+      box-shadow: none !important;
+      border: 1px solid #ddd !important;
+      page-break-inside: avoid;
+      margin-bottom: 18px;
     }
-    hr {
-      border: none;
-      border-top: 1px solid #1a1a1a;
-      height: 1px;
-      margin: 1em 0;
-    }
-    table {
-      margin: 1em 0;
-      border-collapse: collapse;
-      width: 100%;
-      overflow-x: auto;
-      display: block;
-      font-variant-numeric: lining-nums tabular-nums;
-    }
-    table caption {
-      margin-bottom: 0.75em;
-    }
-    tbody {
-      margin-top: 0.5em;
-      border-top: 1px solid #1a1a1a;
-      border-bottom: 1px solid #1a1a1a;
-    }
-    th {
-      border-top: 1px solid #1a1a1a;
-      padding: 0.25em 0.5em 0.25em 0.5em;
-    }
-    td {
-      padding: 0.125em 0.5em 0.25em 0.5em;
-    }
-    header {
-      margin-bottom: 4em;
-      text-align: center;
-    }
-    #TOC li {
-      list-style: none;
-    }
-    #TOC ul {
-      padding-left: 1.3em;
-    }
-    #TOC > ul {
-      padding-left: 0;
-    }
-    #TOC a:not(:hover) {
-      text-decoration: none;
-    }
-    code{white-space: pre-wrap;}
-    span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
-    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
-    /* The extra [class] is a hack that increases specificity enough to
-       override a similar rule in reveal.js */
-    ul.task-list[class]{list-style: none;}
-    ul.task-list li input[type="checkbox"] {
-      font-size: inherit;
-      width: 0.8em;
-      margin: 0 0.8em 0.2em -1.6em;
-      vertical-align: middle;
-    }
-    /* CSS for syntax highlighting */
-    html { -webkit-text-size-adjust: 100%; }
-    pre > code.sourceCode { white-space: pre; position: relative; }
-    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
-    pre > code.sourceCode > span:empty { height: 1.2em; }
-    .sourceCode { overflow: visible; }
-    code.sourceCode > span { color: inherit; text-decoration: inherit; }
-    div.sourceCode { margin: 1em 0; }
-    pre.sourceCode { margin: 0; }
-    @media screen {
-    div.sourceCode { overflow: auto; }
-    }
-    @media print {
-    pre > code.sourceCode { white-space: pre-wrap; }
-    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
-    }
-    pre.numberSource code
-      { counter-reset: source-line 0; }
-    pre.numberSource code > span
-      { position: relative; left: -4em; counter-increment: source-line; }
-    pre.numberSource code > span > a:first-child::before
-      { content: counter(source-line);
-        position: relative; left: -1em; text-align: right; vertical-align: baseline;
-        border: none; display: inline-block;
-        -webkit-touch-callout: none; -webkit-user-select: none;
-        -khtml-user-select: none; -moz-user-select: none;
-        -ms-user-select: none; user-select: none;
-        padding: 0 4px; width: 4em;
-        color: #aaaaaa;
-      }
-    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
-    div.sourceCode
-      {   }
-    @media screen {
-    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
-    }
-    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
-    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
-    code span.at { color: #7d9029; } /* Attribute */
-    code span.bn { color: #40a070; } /* BaseN */
-    code span.bu { color: #008000; } /* BuiltIn */
-    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
-    code span.ch { color: #4070a0; } /* Char */
-    code span.cn { color: #880000; } /* Constant */
-    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
-    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
-    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
-    code span.dt { color: #902000; } /* DataType */
-    code span.dv { color: #40a070; } /* DecVal */
-    code span.er { color: #ff0000; font-weight: bold; } /* Error */
-    code span.ex { } /* Extension */
-    code span.fl { color: #40a070; } /* Float */
-    code span.fu { color: #06287e; } /* Function */
-    code span.im { color: #008000; font-weight: bold; } /* Import */
-    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
-    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
-    code span.op { color: #666666; } /* Operator */
-    code span.ot { color: #007020; } /* Other */
-    code span.pp { color: #bc7a00; } /* Preprocessor */
-    code span.sc { color: #4070a0; } /* SpecialChar */
-    code span.ss { color: #bb6688; } /* SpecialString */
-    code span.st { color: #4070a0; } /* String */
-    code span.va { color: #19177c; } /* Variable */
-    code span.vs { color: #4070a0; } /* VerbatimString */
-    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
-  <script
-  src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js"
-  type="text/javascript"></script>
+  }
+</style>
 </head>
 <body>
-<header id="title-block-header">
-<h1 class="title">BatchNorm 自学讲义</h1>
-<p class="subtitle">先跑通 train/eval，再理解归一化为什么有用</p>
-</header>
-<h1 id="这堂课">这堂课</h1>
-<p>本课实现一个支持 <code>(B, C)</code> 和 <code>(B, T, C)</code> 的
-BatchNorm，并把它插入 MLP。最重要的不是背公式，而是分清：<strong>当前
-batch 的统计量、保存下来的 running 统计量、可学习的
-scale/offset。</strong></p>
-<table>
-<colgroup>
-<col style="width: 33%" />
-<col style="width: 33%" />
-<col style="width: 33%" />
-</colgroup>
-<thead>
-<tr>
-<th>阶段</th>
-<th>要做什么</th>
-<th>完成标志</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a href="#intuition">第一阶段：直觉</a></td>
-<td>看懂特征归一化和 train/eval 差别</td>
-<td>能说出同一个样本为何随 batch 改变</td>
-</tr>
-<tr>
-<td><a href="#implementation">第二阶段：实现</a></td>
-<td>完成 TODO 1–4</td>
-<td>构造、training、eval、梯度和 MLP checks 通过</td>
-</tr>
-<tr>
-<td><a href="#training">第三阶段：训练对照</a></td>
-<td>比较有/无 BN 的初始化实验</td>
-<td>能用 loss 与激活分布描述差别</td>
-</tr>
-<tr>
-<td><a href="#derivations">第四阶段：公式与解释</a></td>
-<td>实验后选读</td>
-<td>能解释 gamma/beta、bias 冗余和统计约定</td>
-</tr>
-</tbody>
-</table>
-<h1 id="intuition">第一阶段 · 先看懂 BatchNorm 在管什么</h1>
-<h2 id="它整理的是每个特征的分布">1. 它整理的是每个特征的分布</h2>
-<p>Lab 03 看到：预激活过大可能让 tanh
-饱和，过小又可能让信号消失。BatchNorm 在每个训练 step 中，对当前 batch
-的每个特征分别测量均值和方差，再把它们拉回到相近尺度。</p>
-<p>对二维输入 <code>(B, C)</code>：跨 batch
-统计，每个特征各有一个均值和方差。</p>
-<p>对三维输入 <code>(B, T, C)</code>：跨 batch 和 time 统计，最后一维
-<code>C</code> 仍是要保留的特征。</p>
-<p>所以它不是“把整个张量变成一个均值和一个方差”，也不是对特征维
-<code>C</code> 求平均。</p>
-<h2 id="归一化之后为什么还要-gamma-和-beta">2. 归一化之后为什么还要
-gamma 和 beta</h2>
-<p>强制每个特征均值 0、方差
-1，可能正好不是网络想要的表示。每个特征因此还有可学习的：</p>
-<ul>
-<li><code>gamma</code>：决定归一化后的缩放。</li>
-<li><code>beta</code>：决定归一化后的偏移。</li>
-</ul>
-<p>网络可以学习新的尺度和中心，也可以近似撤销归一化。它们与 running
-statistics
-是不同状态：前者通过梯度学习，后者通过训练过程中的统计更新得到。</p>
-<h2 id="为什么训练和推理必须走两条路">3.
-为什么训练和推理必须走两条路</h2>
-<p>训练时，一个样本的输出会受到同 batch
-其他样本影响，因为均值和方差由整个 batch 算出。</p>
-<p>推理时不能这样：同一个名字不应该因为碰巧和哪些名字同批而得到不同结果。因此
-eval 使用训练期间保存的 running mean/variance，不再读取当前 batch。</p>
-<pre class="text"><code>train：当前 batch 统计量 -&gt; 归一化；同时更新 running 统计量
-eval： running 统计量  -&gt; 归一化；不更新 running 统计量</code></pre>
-<p>调用 <code>eval()</code> 改变的是这个行为，不会自动冻结
-gamma/beta。</p>
-<h1 id="implementation">第二阶段 · 按状态与 shape 实现</h1>
-<h2 id="todo-1-注册四类状态batchnorm1d.__init__">TODO 1 ·
-注册四类状态：<code>BatchNorm1d.__init__</code></h2>
-<p>对 <code>num_features=C</code>：</p>
-<table>
-<thead>
-<tr>
-<th>名称</th>
-<th>Shape</th>
-<th>类型</th>
-<th>初始值</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>gamma</code></td>
-<td><code>(C,)</code></td>
-<td><code>nn.Parameter</code></td>
-<td>1</td>
-</tr>
-<tr>
-<td><code>beta</code></td>
-<td><code>(C,)</code></td>
-<td><code>nn.Parameter</code></td>
-<td>0</td>
-</tr>
-<tr>
-<td><code>running_mean</code></td>
-<td><code>(C,)</code></td>
-<td>buffer</td>
-<td>0</td>
-</tr>
-<tr>
-<td><code>running_var</code></td>
-<td><code>(C,)</code></td>
-<td>buffer</td>
-<td>1</td>
-</tr>
-</tbody>
-</table>
-<p>还要保存 <code>eps</code> 和 <code>momentum</code>。running
-statistics 要注册为 buffer，随 <code>state_dict</code>
-保存，但不通过梯度训练。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb2"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/04-batchnorm/check_lab04_batchnorm.py <span class="at">-k</span> construct</span></code></pre></div>
-<h2 id="todo-2-实现两条-forward-路径batchnorm1d.forward">TODO 2 ·
-实现两条 forward 路径：<code>BatchNorm1d.forward</code></h2>
-<h3 id="先确定统计轴">先确定统计轴</h3>
-<pre class="text"><code>输入 (B, C)：   dim=(0,)
-输入 (B, T, C)：dim=(0, 1)</code></pre>
-<p>使用
-<code>keepdim=True</code>，统计量就能广播回原输入。不要对最后一维
-<code>C</code> 归约。</p>
-<h3 id="training-路径">training 路径</h3>
-<p>实现顺序：</p>
-<pre class="text"><code>batch_mean = 当前 batch 的均值
-batch_var  = 当前 batch 的总体方差（unbiased=False）
-x_hat      = (x - batch_mean) / sqrt(batch_var + eps)
-y          = gamma * x_hat + beta</code></pre>
-<p>同时在 <code>torch.no_grad()</code> 中更新 running statistics：</p>
-<pre class="text"><code>running = (1 - momentum) * running + momentum * batch_stat</code></pre>
-<p>本 Lab 使用这个 momentum 约定，代码和测试必须一致。running
-更新不能进入 autograd 图。</p>
-<h3 id="eval-路径">eval 路径</h3>
-<pre class="text"><code>x_hat = (x - running_mean) / sqrt(running_var + eps)
-y     = gamma * x_hat + beta</code></pre>
-<p>不重新读取 batch 统计量，也不更新 running 状态。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb7"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/04-batchnorm/check_lab04_batchnorm.py <span class="at">-k</span> training</span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/04-batchnorm/check_lab04_batchnorm.py <span class="at">-k</span> eval</span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/04-batchnorm/check_lab04_batchnorm.py <span class="at">-k</span> <span class="st">&#39;gradient or three_dimensional&#39;</span></span></code></pre></div>
-<p>检查顺序建议：先看二维训练输出是否每个特征均值 0、总体方差 1，再看
-eval 是否完全不改 running 状态，最后看三维广播。</p>
-<h2 id="todo-3-组装深层-mlpbatchnormmlp.__init__">TODO 3 · 组装深层
-MLP：<code>BatchNormMLP.__init__</code></h2>
-<p>网络结构：</p>
-<pre class="text"><code>Embedding
--&gt; 重复若干 Linear(no bias) -&gt; BatchNorm1d -&gt; Tanh
--&gt; 最终 Linear head
--&gt; logits</code></pre>
-<p>第一个 Linear 的输入宽度是
-<code>block_size * embedding_dim</code>；后续层的输入宽度来自上一层
-<code>hidden_dims</code>。所有模块要注册到 <code>nn.Module</code>
-容器中，否则参数不会进入 <code>model.parameters()</code>。</p>
-<p>隐藏 Linear 在紧接 BN 时通常省略 bias，后面的 <code>beta</code>
-已能提供偏移。最终 logits 层不接 BN，因为 cross entropy
-需要不受限制的类别分数。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb9"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/04-batchnorm/check_lab04_batchnorm.py <span class="at">-k</span> mlp</span></code></pre></div>
-<h2 id="todo-4-组合-forwardbatchnormmlp.forward">TODO 4 · 组合
-forward：<code>BatchNormMLP.forward</code></h2>
-<p>shape 主线：</p>
-<pre class="text"><code>inputs  (B, T)
-emb     (B, T, E)
-embcat  (B, T*E)
-blocks  (B, H_last)
-logits  (B, V)</code></pre>
-<p>保留 batch 维，依次调用已注册的 embedding、blocks 和 head。用一个
-batch 做
-<code>logits.sum().backward()</code>，确认所有参数都有梯度。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb11"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/04-batchnorm/check_lab04_batchnorm.py</span></code></pre></div>
-<h1 id="training">第三阶段 ·
-训练对照：计算做了什么，不等于证明了为什么有用</h1>
-<p>用相同 seed、数据、batch size、网络结构和训练步数比较：</p>
-<ol type="1">
-<li>controlled initialization，无 BN。</li>
-<li>deliberately poor initialization，无 BN。</li>
-<li>deliberately poor initialization，有 BN。</li>
-</ol>
-<p>记录：</p>
-<ul>
-<li>train/dev NLL；</li>
-<li>各层激活分布和 tanh 饱和比例；</li>
-<li>梯度与 update/data ratio；</li>
-<li>不同 batch size 下的敏感性。</li>
-</ul>
-<p>先在 <code>notes.md</code> 写预测。特别区分两种说法：</p>
-<ul>
-<li><strong>可直接从计算确认</strong>：training 输出使用 batch
-统计，eval 使用 running 统计；归一化后由 gamma/beta 做仿射变换。</li>
-<li><strong>需要实验或额外证据</strong>：BN
-是否让这组初始化训练更稳定、dev 是否改善、batch
-变小是否带来更大统计噪声。</li>
-</ul>
-<p>BatchNorm
-原论文对机制的解释有历史意义，但“为什么有效”仍有后续讨论，不要把论文动机当作本实验已经证明的结论。</p>
-<h2 id="常见失败">常见失败</h2>
-<table>
-<colgroup>
-<col style="width: 50%" />
-<col style="width: 50%" />
-</colgroup>
-<thead>
-<tr>
-<th>现象</th>
-<th>先查什么</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>每个特征没有均值 0、方差 1</td>
-<td>是否沿错误维度归约，或误用 sample variance</td>
-</tr>
-<tr>
-<td>eval 输出随 batch 改变</td>
-<td>是否仍在读取当前 batch 统计</td>
-</tr>
-<tr>
-<td>eval 后 running 状态变化</td>
-<td>更新是否只放在 training 分支</td>
-</tr>
-<tr>
-<td>running statistics 出现在梯度里</td>
-<td>更新是否包在 <code>no_grad()</code></td>
-</tr>
-<tr>
-<td>三维输入广播报错</td>
-<td>统计是否 <code>keepdim=True</code>，gamma/beta 是否对齐最后维</td>
-</tr>
-<tr>
-<td>深层 MLP 部分参数没梯度</td>
-<td>模块是否注册，forward 是否漏用某个 block</td>
-</tr>
-</tbody>
-</table>
-<h1 id="derivations">第四阶段 · 公式与解释（实验后选读）</h1>
-<h2 id="单个特征的归一化与仿射">1. 单个特征的归一化与仿射</h2>
-<p>对特征 <span class="math inline">\(c\)</span>，训练 batch
-中所有参与统计的值写成 <span
-class="math inline">\(x_{c,n}\)</span>：</p>
-<p><span class="math display">\[
-\mu_c=\frac1N\sum_nx_{c,n},
-\qquad
-\sigma_c^2=\frac1N\sum_n(x_{c,n}-\mu_c)^2.
-\]</span></p>
-<p>然后：</p>
-<p><span class="math display">\[
-\widehat x_{c,n}
-=\frac{x_{c,n}-\mu_c}{\sqrt{\sigma_c^2+\varepsilon}},
-\qquad
-y_{c,n}=\gamma_c\widehat x_{c,n}+\beta_c.
-\]</span></p>
-<p><code>eps</code> 防止除零并改善数值稳定性。二维时 <span
-class="math inline">\(N=B\)</span>，三维时 <span
-class="math inline">\(N=B\,T\)</span>。</p>
-<h2 id="gammabeta-为什么可以近似撤销归一化">2. gamma/beta
-为什么可以近似撤销归一化</h2>
-<p>若忽略 <code>eps</code>，选择：</p>
-<p><span class="math display">\[
-\gamma_c=\sigma_c,
-\qquad
-\beta_c=\mu_c,
-\]</span></p>
-<p>则 <span class="math inline">\(y_{c,n}\approx
-x_{c,n}\)</span>。这不表示网络总会撤销
-BN，只表示归一化没有永久剥夺模型选择其他尺度和偏移的能力。</p>
-<h2 id="为什么前置-linear-的-bias-通常冗余">3. 为什么前置 Linear 的 bias
-通常冗余</h2>
-<p>设：</p>
-<p><span class="math display">\[
-h=xW+b.
-\]</span></p>
-<p>对 batch 均值做减法时，常量 <span class="math inline">\(b\)</span>
-也出现在均值里：</p>
-<p><span class="math display">\[
-h-\operatorname{mean}(h)
-=xW-\operatorname{mean}(xW).
-\]</span></p>
-<p>因此 BN 前的 bias 在中心化时被消去，BN 后的 <code>beta</code>
-再提供可学习偏移。这是“通常冗余”的结构原因，不是任何网络里都禁止 bias
-的绝对规则。</p>
-<h2 id="batch-variance-与-running-variance-是不同约定">4. batch variance
-与 running variance 是不同约定</h2>
-<p>训练归一化使用当前 batch 的总体方差
-<code>unbiased=False</code>。不同库对 running variance
-是否使用无偏校正可能有不同选择。</p>
-<p>本 Lab 的目标是按 scaffold
-和公开检查保持内部一致，不要把其他库的校正公式混进来。报告结果时写清约定，比只写“用了
-BN”更可复现。</p>
-<h2 id="自测">自测</h2>
-<ol type="1">
-<li>对 <code>(B,T,C)</code>，mean/variance
-在哪些轴统计，<code>keepdim=True</code> 后 shape 是什么？</li>
-<li>为什么同一样本在两个 training batch 中可能有不同输出？</li>
-<li>推理时必须保存哪四个 per-feature 张量？</li>
-<li><code>model.eval()</code> 改变了什么，没有改变什么？</li>
-<li>为什么 BN 不是只在整个数据集开始前做一次标准化？</li>
-</ol>
-<h2 id="阅读">阅读</h2>
-<ul>
-<li><a href="https://arxiv.org/abs/1502.03167">Ioffe &amp; Szegedy,
-Batch Normalization (2015)</a></li>
-<li><a
-href="https://pytorch.org/docs/stable/generated/torch.nn.BatchNorm1d.html">PyTorch
-BatchNorm1d 文档</a></li>
-</ul>
-<p>先完成 train/eval 实现，再用文档核对参数、buffer 和方差约定。</p>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="btn" id="outlineToggle" aria-expanded="false" aria-controls="outlineDrawer">目录</button>
+      <span class="brand-title">从零手写 Batch Normalization：让深层神经网络稳如泰山</span>
+      <span class="brand-meta">02 · Makemore 从零构建语言模型 · Lecture 04</span>
+    </div>
+    <div class="topbar-right">
+      <span class="counter deck-only" id="topCounter">1 / 19</span>
+      <button type="button" class="btn btn-primary" id="modeToggle">切换为讲义滚动模式</button>
+    </div>
+  </header>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="outline-drawer" id="outlineDrawer" aria-label="Slide outline">
+    <div class="outline-header">
+      <span>讲义目录（19 页）</span>
+      <button type="button" class="btn" id="outlineClose">关闭</button>
+    </div>
+    <nav class="outline-list" id="outlineList">
+      <button type="button" class="outline-item is-active" data-slide="0"><span class="outline-num">01</span><span class="outline-text">从零手写 Batch Normalization：让深层神经网络稳如泰山</span></button><button type="button" class="outline-item" data-slide="1"><span class="outline-num">02</span><span class="outline-text">今天要解决的核心问题</span></button><button type="button" class="outline-item" data-slide="2"><span class="outline-num">03</span><span class="outline-text">痛点：为什么 Kaiming 初始化在深层网络里依然会“跑偏”？</span></button><button type="button" class="outline-item" data-slide="3"><span class="outline-num">04</span><span class="outline-text">破局直觉：每门课都换算成“标准分”</span></button><button type="button" class="outline-item" data-slide="4"><span class="outline-num">05</span><span class="outline-text">先手算一个微型例子：(B=4, C=2) 怎么按通道归一化？</span></button><button type="button" class="outline-item" data-slide="5"><span class="outline-num">06</span><span class="outline-text">从手算提炼公式：Batch Normalization 的前 3 步</span></button><button type="button" class="outline-item" data-slide="6"><span class="outline-num">07</span><span class="outline-text">灵魂第 4 步：为什么标准化之后还要乘 γ、加 β？</span></button><button type="button" class="outline-item" data-slide="7"><span class="outline-num">08</span><span class="outline-text">经典细节：为什么 Linear 后接 BN 要写 bias=False？</span></button><button type="button" class="outline-item" data-slide="8"><span class="outline-num">09</span><span class="outline-text">头号陷阱现场：模型上线只来 1 条样本（B=1）会发生什么？</span></button><button type="button" class="outline-item" data-slide="9"><span class="outline-num">10</span><span class="outline-text">解法：训练时顺手记下“全班历史平均分”（EMA）</span></button><button type="button" class="outline-item" data-slide="10"><span class="outline-num">11</span><span class="outline-text">双模式切换：train() 与 eval() 到底改了什么？</span></button><button type="button" class="outline-item" data-slide="11"><span class="outline-num">12</span><span class="outline-text">从 2-D 推广到 3-D：序列张量 (B, T, C) 沿哪几维归约？</span></button><button type="button" class="outline-item" data-slide="12"><span class="outline-num">13</span><span class="outline-text">搭出深层 BatchNormMLP：完整张量形状全景表</span></button><button type="button" class="outline-item" data-slide="13"><span class="outline-num">14</span><span class="outline-text">现场对照实验（上）：4 层深 MLP 在糟糕初始化下的生与死</span></button><button type="button" class="outline-item" data-slide="14"><span class="outline-num">15</span><span class="outline-text">现场对照实验（下）：亲眼目睹 B=1 的 train() 灾难</span></button><button type="button" class="outline-item" data-slide="15"><span class="outline-num">16</span><span class="outline-text">BatchNorm 的隐藏副作用：批次耦合（Batch Coupling）</span></button><button type="button" class="outline-item" data-slide="16"><span class="outline-num">17</span><span class="outline-text">展望未来：为什么 Transformer 改用了 LayerNorm？</span></button><button type="button" class="outline-item" data-slide="17"><span class="outline-num">18</span><span class="outline-text">工程避坑：手写 PyTorch BatchNorm1d 最容易踩的 3 个坑</span></button><button type="button" class="outline-item" data-slide="18"><span class="outline-num">19</span><span class="outline-text">本课核心收获、下课预告与 Lab 04 导览</span></button>
+    </nav>
+  </aside>
+
+  <main class="stage">
+    <div class="slides-container" id="slidesContainer">
+      <section class="slide slide-cover is-active" id="slide-1" data-index="0"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>1 / 19</span></div><div class="slide-body"><div class="cover-content"><div class="cover-eyebrow">02 · Makemore 从零构建语言模型 · Lecture 04</div><h1 class="cover-title">从零手写 Batch Normalization：让深层神经网络稳如泰山</h1><p class="cover-subtitle">理解批归一化的公式、train/eval 陷阱、2-D/3-D 统计轴与深层 MLP 组装</p><div class="cover-meta"><span class="cover-pill">共 19 页讲义</span><span class="cover-pill">支持 幻灯片模式 / 讲义滚动模式 切换</span></div></div></div></div></section><section class="slide" id="slide-2" data-index="1"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>2 / 19</span></div><div class="slide-body"><h1>今天要解决的核心问题</h1>
+<p>上一讲我们用 <strong>Kaiming 初始化</strong> 救活了单隐藏层 MLP，让第 0 步的激活分布饱满健康。</p>
+<p>但一旦把网络堆深（比如 4 层、8 层甚至几十层），仅仅靠“出生时摆好姿势”就越来越力不从心了。</p>
+<p>这节课我们只死磕一个核心问题：</p>
+<blockquote class="callout"><p><strong>能不能在每一层内部直接装一个“自动稳压器”，无论前面传来多大或多小的数字、无论训练跑了多少步，都把分布稳稳拉回健康区？</strong></p></blockquote>
+<p>今天分四幕走完：</p>
+<ol><li><strong>痛点与直觉</strong>：为什么 Kaiming 在深层网络会失守？手算一个 <code>(4, 2)</code> 微型批归一化。</li><li><strong>完整公式与细节</strong>：为什么必须有 <code>γ / β</code>？为什么前面的 <code>Linear</code> 要写 <code>bias=False</code>？</li><li><strong>头号陷阱与扩展</strong>：<code>B=1</code> 推理崩溃、<code>train()/eval()</code> 与 EMA、以及 3-D <code>(B, T, C)</code> 统计轴。</li><li><strong>深层实战与展望</strong>：4 层深 MLP 生死对照、Batch Coupling 副作用与 Transformer 的 LayerNorm。</li></ol></div></div></section><section class="slide" id="slide-3" data-index="2"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>3 / 19</span></div><div class="slide-body"><h1>痛点：为什么 Kaiming 初始化在深层网络里依然会“跑偏”？</h1>
+<p>Kaiming 初始化像是在起跑线上帮每位运动员摆好了完美姿势，但它只能管住 <strong>Step 0（训练开始前的一瞬间）</strong>。</p>
+<p>网络一旦变深，两个现实问题立刻冒头：</p>
+<ol><li><strong>复利放大效应</strong>：哪怕每一层的标准差只比理想值飘大了 <code>1.15</code> 倍，连续穿过 15 层后就会变成 <strong><code>1.15¹⁵ ≈ 8.14</code> 倍</strong>，深层神经元瞬间拍死在 <code>tanh</code> 饱和区！</li><li><strong>训练中分布漂移</strong>：每走一步梯度下降，浅层权重都在变，导致后面每一层收到的输入分布也在不断挪位，原本精心算好的初始化很快失效。</li></ol>
+<figure class="diagram-box"><pre class="diagram-pre"><code>Layer 1 (std=1.0) ──► Layer 2 (std=1.2) ──► Layer 3 (std=1.6) ──► Layer 4 (std=2.8, 大片饱和!)</code></pre></figure>
+<blockquote class="callout"><p><strong>核心思路反转</strong>：与其每次改网络深度、换激活函数都提心吊胆地手调初始化，不如<strong>把“拉回均值 0、方差 1”直接写成一个可微分的神经网络层</strong>！</p></blockquote></div></div></section><section class="slide" id="slide-4" data-index="3"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>4 / 19</span></div><div class="slide-body"><h1>破局直觉：每门课都换算成“标准分”</h1>
+<p>生活中你早就见过这个想法：</p>
+<ul><li>数学考试满分 150，全班平均 110 分、标准差 20；</li><li>英语考试满分 100，全班平均 75 分、标准差 5。</li></ul>
+<p>怎么把完全不同量纲的两门课放到同一把尺子上？<strong>每门课各自减去全班平均分，再除以全班标准差！</strong></p>
+<p>把它搬进神经网络的隐藏层，就得到 <strong>批归一化（Batch Normalization）</strong> 的核心直觉：</p>
+<ul><li>把一个 mini-batch 里的所有样本看作“全班同学”；</li><li>把每个隐藏神经元（特征通道）看作“一门考试科目”；</li><li><strong>每门科目独立减均值、除标准差</strong>，送进 <code>tanh</code> 之前永远是干干净净的标准分布！</li></ul></div></div></section><section class="slide" id="slide-5" data-index="4"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>5 / 19</span></div><div class="slide-body"><h1>先手算一个微型例子：<code>(B=4, C=2)</code> 怎么按通道归一化？</h1>
+<p>先别背公式，直接拿 4 个样本 × 2 个特征通道的简单整数手算一遍：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>          通道 0    通道 1
+样本 0: [  1.0 ,    2.0  ]
+样本 1: [  3.0 ,    6.0  ]
+样本 2: [  5.0 ,   10.0  ]
+样本 3: [  7.0 ,   14.0  ]
+          ────      ────
+          沿竖直方向（dim=0，跨 4 个样本）对每个通道独立算均值和方差！</code></pre></figure>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">手算步骤</th><th style="text-align:center">通道 0 (<code>[1, 3, 5, 7]</code>)</th><th style="text-align:center">通道 1 (<code>[2, 6, 10, 14]</code>)</th></tr></thead><tbody><tr><td style="text-align:left">1. 算均值 <code>μ_B</code></td><td style="text-align:center"><code>(1+3+5+7) / 4 = 4.0</code></td><td style="text-align:center"><code>(2+6+10+14) / 4 = 8.0</code></td></tr><tr><td style="text-align:left">2. 算总体方差 <code>σ_B²</code></td><td style="text-align:center"><code>((-3)²+(-1)²+1²+3²) / 4 = 5.0</code></td><td style="text-align:center"><code>((-6)²+(-2)²+2²+6²) / 4 = 20.0</code></td></tr><tr><td style="text-align:left">3. 算标准差 <code>σ_B</code></td><td style="text-align:center"><code>√5 ≈ 2.236</code></td><td style="text-align:center"><code>√20 ≈ 4.472</code></td></tr><tr><td style="text-align:left">4. 减均值再除标准差 <code>x̂</code></td><td style="text-align:center"><strong><code>[-1.34, -0.45, +0.45, +1.34]</code></strong></td><td style="text-align:center"><strong><code>[-1.34, -0.45, +0.45, +1.34]</code></strong></td></tr></tbody></table></div>
+<p><strong>看出来了吗？</strong> 通道 1 原本的数值比通道 0 大整整一倍，算完之后两个通道都稳稳变成了<strong>均值 <code>0.0</code>、总体方差 <code>1.0</code></strong>！</p></div></div></section><section class="slide" id="slide-6" data-index="5"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>6 / 19</span></div><div class="slide-body"><h1>从手算提炼公式：Batch Normalization 的前 3 步</h1>
+<p>把刚才手算的 4 行表格写成通用公式（对每个特征通道 <code>c</code> 独立计算）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>① 批次均值:      μ_B  = (1 / N) · Σ x_i
+② 批次总体方差:   σ_B² = (1 / N) · Σ (x_i - μ_B)²      (PyTorch: unbiased=False)
+③ 标准化:        x̂_i  = (x_i - μ_B) / √(σ_B² + ε)     (ε = 1e-5 防止除以 0)</code></pre></figure>
+<p>两个看似不起眼、实则关键的细节：</p>
+<ul><li><strong>为什么分母要加 <code>ε = 1e-5</code>？</strong> 万一某个 batch 里所有样本在这个通道上恰好相等，方差 <code>σ_B² = 0</code>，不加 <code>ε</code> 就会立刻除以零变成 <code>NaN</code>！</li><li><strong>为什么方差用总体方差 <code>unbiased=False</code>（除以 <code>N</code>）？</strong> 这样标准化出来的输出，总体方差精确贴近 <code>1.0</code>，而且反向传播推导最简洁。</li></ul></div></div></section><section class="slide" id="slide-7" data-index="6"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>7 / 19</span></div><div class="slide-body"><h1>灵魂第 4 步：为什么标准化之后还要乘 <code>γ</code>、加 <code>β</code>？</h1>
+<p>小白必问：“好不容易把数据整理成均值 <code>0</code>、方差 <code>1</code> 了，为什么还要多此一举做 <code>y = γ · x̂ + β</code>？”</p>
+<p>想一想 <code>tanh</code> 的曲线形状：</p>
+<ul><li>在 <code>[-0.5, +0.5]</code> 附近，<code>tanh</code> 几乎是一条直线；</li><li>如果你强行把每一层输出<strong>永远锁死</strong>在均值 <code>0</code>、方差 <code>1</code>，某些神经元明明需要整体右移或放大到弯曲区才能区分特征，却被你硬按回了原点！</li></ul>
+<p>引入两个<strong>可学习参数</strong>——缩放 <code>γ</code>（初始全 <code>1</code>）与平移 <code>β</code>（初始全 <code>0</code>）：</p>
+<ul><li><strong>训练刚起步时</strong>：<code>γ = 1, β = 0</code>，稳稳保底标准正态分布，绝不饱和；</li><li><strong>训练深入后</strong>：如果梯度觉得某个通道确实需要均值 <code>0.8</code>、标准差 <code>2.0</code>，优化器可以自由学会 <code>β = 0.8, γ = 2.0</code>，甚至完美“撤销”归一化！</li></ul>
+<blockquote class="callout"><p><strong>一句话记住第 4 步</strong>：标准化负责<strong>保底稳定</strong>，<code>γ</code> 和 <code>β</code> 负责<strong>恢复表达上限</strong>。</p></blockquote></div></div></section><section class="slide" id="slide-8" data-index="7"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>8 / 19</span></div><div class="slide-body"><h1>经典细节：为什么 <code>Linear</code> 后接 BN 要写 <code>bias=False</code>？</h1>
+<p>在 <code>BatchNormMLP</code> 里，每个隐藏块都写成这样：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">nn.Sequential(
+    nn.Linear(in_dim, hidden_dim, bias=False),  # 刻意关掉 bias！
+    BatchNorm1d(hidden_dim),
+    nn.Tanh(),
+)</code></pre></div>
+<p>用两行中学代数拆穿为什么 <code>Linear</code> 的 <code>bias</code> 是彻底多余的（设 <code>z = Wx + b</code>）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>z - mean(z)  =  (Wx + b) - mean(Wx + b)
+             =  (Wx + b) - (mean(Wx) + b)
+             =  Wx - mean(Wx)</code></pre></figure>
+<p>常数偏置 <code>b</code> 在减均值那一步<strong>被精确抵消得一干二净</strong>！</p>
+<ul><li>如果硬留着 <code>bias=True</code>，它的梯度恒等于 <code>0</code>，纯属白占参数和算力；</li><li>真正的偏移职责，已经由紧随其后的 <code>BatchNorm1d</code> 里的可学习参数 <strong><code>beta</code></strong> 接管了。</li></ul></div></div></section><section class="slide" id="slide-9" data-index="8"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>9 / 19</span></div><div class="slide-body"><h1>头号陷阱现场：模型上线只来 1 条样本（<code>B=1</code>）会发生什么？</h1>
+<p>BatchNorm 是深度学习里最容易踩雷的层，<strong>排名第一的线上事故就是推理时忘了切 <code>model.eval()</code>！</strong></p>
+<p>亲自走一遍 <code>B = 1</code>（单个用户请求，输入 <code>x = [3.0, 2.0]</code>）在 <code>train()</code> 模式下的下场：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>输入单条样本:       x    = [3.0, 2.0]
+① 算当前批次均值:   μ_B  = [3.0, 2.0]         ◀── 全班只有 1 个人，平均分就是他自己！
+② 减去批次均值:     x-μ  = [0.0, 0.0]         ◀── 样本特征瞬间被清零！
+③ 标准化输出:       x̂    = [0.0, 0.0]
+④ 最终输出:         y    = γ · 0 + β = β      ◀── 不管输入是谁，输出全是同一个常量！</code></pre></figure>
+<blockquote class="callout"><p><strong>惊人后果</strong>：只要 <code>B = 1</code> 且停留在 <code>train()</code> 模式，不管你输入的是 <code>&quot;emma&quot;</code> 还是 <code>&quot;zzzz&quot;</code>，模型输出都一模一样——所有输入信息在第一层 BN 就被彻底抹平了！</p></blockquote></div></div></section><section class="slide" id="slide-10" data-index="9"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>10 / 19</span></div><div class="slide-body"><h1>解法：训练时顺手记下“全班历史平均分”（EMA）</h1>
+<p>推理时每次只来 1 个样本，没法现场凑一个 batch 算均值和方差。怎么办？</p>
+<p><strong>答案：在训练阶段顺手把整个训练集的均值和方差记下来！</strong></p>
+<p>这就是 <code>running_mean</code>（初始全 <code>0</code>）和 <code>running_var</code>（初始全 <code>1</code>）。每来一个新 batch，用 <strong>指数移动平均（EMA，默认 <code>momentum = 0.1</code>）</strong> 温柔更新：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>running_mean  ←  0.9 × running_mean  +  0.1 × batch_mean
+running_var   ←  0.9 × running_var   +  0.1 × batch_var</code></pre></figure>
+<p>拿一个极简数字看 2 步平滑过程（假设真实全班均值一直是 <code>4.0</code>）：</p>
+<ul><li><strong>初始</strong>：<code>running_mean = 0.0</code></li><li><strong>第 1 步</strong>：<code>0.9 × 0.0 + 0.1 × 4.0 = 0.40</code></li><li><strong>第 2 步</strong>：<code>0.9 × 0.40 + 0.1 × 4.0 = 0.76</code> → 几十步后稳稳收敛到 <code>4.0</code>！</li></ul></div></div></section><section class="slide" id="slide-11" data-index="10"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>11 / 19</span></div><div class="slide-body"><h1>双模式切换：<code>train()</code> 与 <code>eval()</code> 到底改了什么？</h1>
+<p>在 PyTorch 里调用 <code>model.train()</code> 或 <code>model.eval()</code>，本质上就是在翻转每个模块里的布尔开关 <strong><code>self.training</code></strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">维度</th><th style="text-align:left">训练模式 <code>model.train()</code></th><th style="text-align:left">推理模式 <code>model.eval()</code></th></tr></thead><tbody><tr><td style="text-align:left"><code>self.training</code></td><td style="text-align:left"><code>True</code></td><td style="text-align:left"><code>False</code></td></tr><tr><td style="text-align:left">归一化用的均值/方差</td><td style="text-align:left"><strong>当前 batch 现算的</strong> <code>mean / var</code></td><td style="text-align:left"><strong>缓冲区里存好的</strong> <code>running_mean / running_var</code></td></tr><tr><td style="text-align:left">是否更新缓冲区</td><td style="text-align:left"><strong>是</strong>（在 <code>torch.no_grad()</code> 下 EMA 更新）</td><td style="text-align:left"><strong>否</strong>（严格只读，绝不修改！）</td></tr><tr><td style="text-align:left">单样本 <code>B = 1</code> 表现</td><td style="text-align:left">信号归零崩溃</td><td style="text-align:left"><strong>完全正常，输出确定可复现</strong></td></tr></tbody></table></div>
+<blockquote class="callout"><p><strong>养成肌肉记忆</strong>：只要进入验证（dev）、测试（test）或采样生成阶段，<strong>第一行立刻写 <code>model.eval()</code></strong>；回到训练循环时切回 <code>model.train()</code>。</p></blockquote></div></div></section><section class="slide" id="slide-12" data-index="11"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>12 / 19</span></div><div class="slide-body"><h1>从 2-D 推广到 3-D：序列张量 <code>(B, T, C)</code> 沿哪几维归约？</h1>
+<p>在 MLP 里，隐藏层张量是 2-D 的 <code>(B, C)</code>；到了后续的 WaveNet 等序列模型，每个时间步都有独立特征，张量变成了 3-D 的 <strong><code>(B, T, C)</code></strong>（批大小 × 时间步 × 通道数）。</p>
+<p>不管输入是 2-D 还是 3-D，规则高度统一：<strong>永远保留最后一个特征通道维 <code>C</code>，把前面的维度全部合并起来求统计量！</strong></p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>2-D 输入 (B, C)       ──► 沿 dim = 0       归约 ──► 统计量形状 (1, C)     (每个通道统计 B 个数)
+3-D 输入 (B, T, C)    ──► 沿 dim = (0, 1)  归约 ──► 统计量形状 (1, 1, C)  (每个通道统计 B×T 个数)
+其他维度 (1-D / 4-D)  ──► 立即抛 ValueError(&quot;... rank ...&quot;)，绝不静默算错！</code></pre></figure>
+<p>因为用了 <code>keepdim=True</code>，<code>(1, C)</code> 和 <code>(1, 1, C)</code> 都能直接和原输入广播相减，代码极其干净。</p></div></div></section><section class="slide" id="slide-13" data-index="12"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>13 / 19</span></div><div class="slide-body"><h1>搭出深层 <code>BatchNormMLP</code>：完整张量形状全景表</h1>
+<p>在 <code>lab04_batchnorm.py</code> 中，我们用显式模块列表堆出任意深度的 <code>BatchNormMLP</code>（以 <code>B=64, T=3, E=10, hidden=[128,128,128,128], V=27</code> 为例）：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">模块</th><th style="text-align:center">输入形状</th><th style="text-align:center">输出形状</th><th style="text-align:left">关键说明</th></tr></thead><tbody><tr><td style="text-align:left"><code>self.embedding</code></td><td style="text-align:center"><code>(64, 3)</code></td><td style="text-align:center"><code>(64, 3, 10)</code></td><td style="text-align:left">字符门牌号查表变 10 维向量</td></tr><tr><td style="text-align:left"><code>reshape(B, -1)</code></td><td style="text-align:center"><code>(64, 3, 10)</code></td><td style="text-align:center"><code>(64, 30)</code></td><td style="text-align:left">拼接上下文，<strong>严格保留 Batch 维 <code>B</code></strong></td></tr><tr><td style="text-align:left"><code>Block 1: Linear(bias=False)</code></td><td style="text-align:center"><code>(64, 30)</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:left">省掉会被抵消的冗余 bias</td></tr><tr><td style="text-align:left"><code>Block 1: BatchNorm1d(128)</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:left">自动稳压，拉回健康分布</td></tr><tr><td style="text-align:left"><code>Block 1: Tanh()</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:left">非线性激活，几乎零饱和</td></tr><tr><td style="text-align:left"><code>Block 2 ~ 4</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:left">重复 <code>Linear → BN → Tanh</code></td></tr><tr><td style="text-align:left"><code>self.head</code></td><td style="text-align:center"><code>(64, 128)</code></td><td style="text-align:center"><code>(64, 27)</code></td><td style="text-align:left">输出词表 logits（有 bias，不接 BN）</td></tr></tbody></table></div></div></div></section><section class="slide" id="slide-14" data-index="13"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>14 / 19</span></div><div class="slide-body"><h1>现场对照实验（上）：4 层深 MLP 在糟糕初始化下的生与死</h1>
+<p>为了亲眼验证 BatchNorm 的威力，<code>lab04_batchnorm.py</code> 故意用极糟糕的大权重（<strong><code>std = 2.0</code></strong>）初始化一个 4 层深 MLP，跑 40 步 SGD（完全相同的数据与种子）：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">模型配置</th><th style="text-align:center">4 层初始 <code>tanh</code> 饱和率（<code>abs(h) &gt; 0.97</code>）</th><th style="text-align:center">40 步 Loss 变化</th><th style="text-align:left">发生了什么</th></tr></thead><tbody><tr><td style="text-align:left"><strong>无 BatchNorm (<code>_PlainMLP</code>)</strong></td><td style="text-align:center"><strong><code>L1:85.3%, L2:92.3%, L3:92.2%, L4:91.9%</code></strong></td><td style="text-align:center"><code>43.19 → 32.59</code></td><td style="text-align:left">四层全线饱和，梯度层层截断</td></tr><tr><td style="text-align:left"><strong>有 BatchNorm (<code>BatchNormMLP</code>)</strong></td><td style="text-align:center"><strong><code>L1: 3.6%, L2: 3.4%, L3: 3.3%, L4: 3.1%</code></strong></td><td style="text-align:center"><strong><code>27.11 → 0.03</code></strong></td><td style="text-align:left">每层强行稳压，彻底免疫糟糕初始化</td></tr></tbody></table></div>
+<p>不需要任何精巧的初始化公式，光是加上 4 个 <code>BatchNorm1d</code>，就把一座 92% 瘫痪的深层网络瞬间救活！</p></div></div></section><section class="slide" id="slide-15" data-index="14"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>15 / 19</span></div><div class="slide-body"><h1>现场对照实验（下）：亲眼目睹 <code>B=1</code> 的 <code>train()</code> 灾难</h1>
+<p>紧接着在 <code>lab04_batchnorm.py</code> 的演示二中，我们把刚才训好的 <code>BatchNormMLP</code> 拿出来，喂给它<strong>两条完全不同的单样本</strong>（<code>single_a</code> 和 <code>single_b</code>，形状都是 <code>(1, 3)</code>）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>模式        输入两条不同单样本，输出 logits 的最大绝对差
+──────────  ─────────────────────────────────────────────────────────────
+train()     0.000000   ◀── 特征被减去自身均值，两条样本输出完全一模一样！
+eval()     45.933491   ◀── 使用 running 统计量，样本间差异被完整保留！</code></pre></figure>
+<p>这个 2 秒就能复现的小实验，比背十遍文档都更能让你牢记：<strong>推理前一定要调用 <code>model.eval()</code>！</strong></p></div></div></section><section class="slide" id="slide-16" data-index="15"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>16 / 19</span></div><div class="slide-body"><h1>BatchNorm 的隐藏副作用：批次耦合（Batch Coupling）</h1>
+<p>BatchNorm 威力巨大，但它也悄悄带来了一个微妙的副作用：<strong>同一条样本的预测结果，在训练时居然取决于“和谁分在同一个 batch”！</strong></p>
+<ul><li>把样本 A 和 63 个偏大的样本凑成一批 → 算出的 <code>μ_B</code> 偏大 → 样本 A 被往下压；</li><li>把样本 A 和 63 个偏小的样本凑成一批 → 算出的 <code>μ_B</code> 偏小 → 样本 A 被往上抬。</li></ul>
+<p><strong>这是一把双刃剑</strong>：</p>
+<ul><li><strong>意外好处</strong>：批次统计量的轻微抖动相当于给激活加了随机噪声，带来一定的<strong>正则化抗过拟合</strong>效果；</li><li><strong>工程痛点</strong>：批大小很小时（如 <code>B = 2</code>）噪声太大导致训崩；多卡分布式训练要跨卡同步统计量；变长文本带 padding 时统计量被污染。</li></ul></div></div></section><section class="slide" id="slide-17" data-index="16"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>17 / 19</span></div><div class="slide-body"><h1>展望未来：为什么 Transformer 改用了 LayerNorm？</h1>
+<p>为了彻底摆脱“批次耦合”和 <code>train()/eval()</code> 缓冲区烦恼，现代大语言模型（GPT / Transformer）普遍转向了 <strong>LayerNorm / RMSNorm</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>BatchNorm (竖着算：跨样本、按通道)            LayerNorm (横着算：单样本内部、跨通道)
+  样本 0: [ x  x  x  x ]                       样本 0: [ ────────── ]  独立归一化
+  样本 1: [ x  x  x  x ]                       样本 1: [ ────────── ]  独立归一化
+  样本 2: [ x  x  x  x ]                       样本 2: [ ────────── ]  独立归一化
+            ▲  ▲  ▲  ▲
+          同批样本互相耦合！                         样本之间零耦合，不需要 running 统计！</code></pre></figure>
+<ul><li><strong>BatchNorm</strong>：在视觉 CNN 和固定长度小模型中依然强悍；</li><li><strong>LayerNorm</strong>：每条样本自己归一化自己，<code>B = 1</code> 和 <code>B = 1024</code> 的数学计算<strong>完全一致</strong>，成为大语言模型的绝对主流！</li></ul></div></div></section><section class="slide" id="slide-18" data-index="17"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>18 / 19</span></div><div class="slide-body"><h1>工程避坑：手写 PyTorch <code>BatchNorm1d</code> 最容易踩的 3 个坑</h1>
+<p>概念全部打通后，把写 <code>lab04_batchnorm.py</code> 时最容易踩的 3 个 PyTorch 坑集中避雷：</p>
+<p><strong>坑 1：把 <code>running_mean</code> 写成普通属性 <code>self.running_mean = torch.zeros(C)</code></strong></p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">状态张量</th><th style="text-align:left">注册方式</th><th style="text-align:center">要梯度？</th><th style="text-align:center">随 <code>state_dict</code> 保存 &amp; <code>.to(device)</code> 迁移？</th></tr></thead><tbody><tr><td style="text-align:left"><code>gamma</code>, <code>beta</code></td><td style="text-align:left"><code>nn.Parameter(...)</code></td><td style="text-align:center"><strong>是</strong></td><td style="text-align:center">是</td></tr><tr><td style="text-align:left"><code>running_mean</code>, <code>running_var</code></td><td style="text-align:left"><strong><code>self.register_buffer(...)</code></strong></td><td style="text-align:center"><strong>否</strong></td><td style="text-align:center"><strong>是</strong>（普通属性不会！）</td></tr></tbody></table></div>
+<p><strong>坑 2：更新 <code>running_mean / running_var</code> 时忘了包 <code>with torch.no_grad():</code></strong></p>
+<ul><li>缓冲区不参与梯度下降；如果漏掉 <code>no_grad()</code>，PyTorch 会把历史每个 batch 的计算图串成一条无限增长的链，很快显存爆炸或报错。</li></ul>
+<p><strong>坑 3：<code>BatchNormMLP.forward</code> 展平词向量时误伤了 Batch 维</strong></p>
+<ul><li>写 <code>embedded.reshape(inputs.shape[0], -1)</code>，保证 <code>(B, T, E) → (B, T*E)</code>；哪怕 <code>B = 1</code> 也必须保住第 0 维！</li></ul></div></div></section><section class="slide" id="slide-19" data-index="18"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>19 / 19</span></div><div class="slide-body"><h1>本课核心收获、下课预告与 Lab 04 导览</h1>
+<p><strong>本课 4 条带走的核心直觉</strong>：</p>
+<ol><li><strong>自动稳压器</strong>：BatchNorm 按通道跨 batch 标准化为均值 <code>0</code>、方差 <code>1</code>，再用可学习 <code>γ / β</code> 恢复表达自由。</li><li><strong>前置 <code>Linear</code> 必关 bias</strong>：线性层的 <code>b</code> 会被 BN 减均值精确抵消，平移由 BN 的 <code>beta</code> 接管。</li><li><strong>死守 <code>train()</code> vs <code>eval()</code></strong>：训练用 batch 统计并 <code>no_grad()</code> 更新 EMA 缓冲区；推理必须切 <code>eval()</code>，否则 <code>B = 1</code> 特征归零。</li><li><strong>看清局限走向未来</strong>：BatchNorm 的批次耦合正是现代 Transformer 改用 LayerNorm / RMSNorm 的直接动因。</li></ol>
+<blockquote class="callout"><p><strong>下课预告（Lecture 05 · 手写反向传播）</strong>： 到目前为止，我们一直靠 <code>loss.backward()</code> 帮我们自动算梯度——包括今天刚写的 BatchNorm！下一讲我们彻底掀开 <code>backward()</code> 的黑盒，<strong>一行一行手写 Cross-Entropy、Linear、Tanh、BatchNorm 和 Embedding 的反向传播</strong>，亲手验证到 <code>1e-17</code> 精度！</p></blockquote>
+<div class="code-block"><span class="code-lang">bash</span><pre><code class="language-bash"># 一键运行 4 层深 MLP「无 BN vs 有 BN」对比 + 单样本 train()/eval() 陷阱演示
+uv run python 02-makemore/04-batchnorm/lab04_batchnorm.py
+
+# 运行全部单元测试（构造、训练统计、eval 冻结、梯度、3-D、MLP、非法 rank）
+uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py</code></pre></div>
+<p>打开 <a href="lab04_batchnorm.py">lab04_batchnorm.py</a>，顺着代码里的 <strong>4 个 <code>【重点环节】</code></strong> 对照本讲精读即可。</p></div></div></section>
+    </div>
+  </main>
+
+  <footer class="deck-footer deck-only" aria-label="Slide navigation">
+    <button type="button" class="btn" id="prevBtn">← 上一页</button>
+    <span class="counter" id="bottomCounter">1 / 19</span>
+    <button type="button" class="btn" id="nextBtn">下一页 →</button>
+    <span class="deck-hint">键盘 ← / → / Space 翻页</span>
+  </footer>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const outlineItems = Array.from(document.querySelectorAll('.outline-item'));
+  const progressFill = document.getElementById('progressFill');
+  const topCounter = document.getElementById('topCounter');
+  const bottomCounter = document.getElementById('bottomCounter');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const modeToggle = document.getElementById('modeToggle');
+  const outlineToggle = document.getElementById('outlineToggle');
+  const outlineClose = document.getElementById('outlineClose');
+  const outlineDrawer = document.getElementById('outlineDrawer');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+  const total = slides.length;
+  let current = 0;
+  let mode = 'deck';
+
+  function loadSavedMode() {
+    try {
+      const saved = localStorage.getItem('makemore_slides_mode');
+      if (saved === 'scroll' || saved === 'deck') return saved;
+    } catch (_) {}
+    return 'deck';
+  }
+
+  function saveMode(nextMode) {
+    try {
+      localStorage.setItem('makemore_slides_mode', nextMode);
+    } catch (_) {}
+  }
+
+  function setDrawer(open) {
+    outlineDrawer.classList.toggle('is-open', open);
+    drawerBackdrop.classList.toggle('is-open', open);
+    outlineToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateUI() {
+    slides.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    outlineItems.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    const label = (current + 1) + ' / ' + total;
+    topCounter.textContent = label;
+    bottomCounter.textContent = label;
+    prevBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= total - 1;
+    if (mode === 'deck') {
+      const pct = total > 1 ? ((current + 1) / total) * 100 : 100;
+      progressFill.style.width = pct.toFixed(2) + '%';
+    }
+  }
+
+  function goTo(index, updateHash) {
+    const clamped = Math.max(0, Math.min(total - 1, index));
+    current = clamped;
+    updateUI();
+    if (mode === 'scroll') {
+      slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    if (updateHash !== false) {
+      history.replaceState(null, '', '#slide-' + (current + 1));
+    }
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    root.setAttribute('data-mode', mode);
+    modeToggle.textContent = mode === 'deck' ? '切换为讲义滚动模式' : '切换为幻灯片模式';
+    saveMode(mode);
+    updateUI();
+    if (mode === 'scroll') {
+      updateScrollProgress();
+      requestAnimationFrame(() => {
+        slides[current].scrollIntoView({ behavior: 'instant', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
+
+  function updateScrollProgress() {
+    if (mode !== 'scroll') return;
+    const doc = document.documentElement;
+    const scrollable = doc.scrollHeight - window.innerHeight;
+    const pct = scrollable > 0 ? Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)) : 100;
+    progressFill.style.width = pct.toFixed(2) + '%';
+  }
+
+  function jumpToHash(rawHash) {
+    if (!rawHash || rawHash === '#') return false;
+    const id = decodeURIComponent(rawHash.slice(1));
+    const slideMatch = /^slide-(\d+)$/.exec(id);
+    if (slideMatch) {
+      goTo(parseInt(slideMatch[1], 10) - 1, false);
+      return true;
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const parentSlide = target.closest('.slide');
+      if (parentSlide) {
+        const idx = parseInt(parentSlide.dataset.index || '0', 10);
+        goTo(idx, false);
+        if (mode === 'scroll') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  prevBtn.addEventListener('click', () => goTo(current - 1));
+  nextBtn.addEventListener('click', () => goTo(current + 1));
+  modeToggle.addEventListener('click', () => setMode(mode === 'deck' ? 'scroll' : 'deck'));
+  outlineToggle.addEventListener('click', () => setDrawer(!outlineDrawer.classList.contains('is-open')));
+  outlineClose.addEventListener('click', () => setDrawer(false));
+  drawerBackdrop.addEventListener('click', () => setDrawer(false));
+
+  outlineItems.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.slide || '0', 10);
+      setDrawer(false);
+      goTo(idx);
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (jumpToHash(href)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = (event.target && event.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (event.key === 'Escape') {
+      setDrawer(false);
+      return;
+    }
+    if (mode !== 'deck') return;
+
+    if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+      event.preventDefault();
+      goTo(current + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      goTo(current - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goTo(total - 1);
+    }
+  });
+
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  window.addEventListener('hashchange', () => jumpToHash(window.location.hash));
+
+  setMode(loadSavedMode());
+  jumpToHash(window.location.hash);
+})();
+</script>
 </body>
 </html>

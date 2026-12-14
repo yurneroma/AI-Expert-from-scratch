@@ -1,538 +1,920 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN" xml:lang="zh-CN">
+<html lang="zh-CN" data-mode="deck">
 <head>
-  <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <title>分层 Context / WaveNet 自学讲义</title>
-  <style>
-    html {
-      color: #1a1a1a;
-      background-color: #fdfdfd;
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveNet 层次化上下文模型：把长序列折成一棵树</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-muted: #f2ede3;
+    --ink: #1e2328;
+    --ink-soft: #545c65;
+    --ink-faint: #7c848d;
+    --border: #e3dccf;
+    --border-strong: #cfc5b4;
+    --accent: #244872;
+    --accent-soft: #eaf0f7;
+    --warm: #b5541a;
+    --warm-soft: #fbf1e8;
+    --code-bg: #1e242c;
+    --code-ink: #edf1f5;
+    --diagram-bg: #f9f6ee;
+    --shadow: 0 14px 36px rgba(34, 28, 18, 0.08), 0 2px 8px rgba(34, 28, 18, 0.04);
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Consolas", "PingFang SC", monospace;
+    --topbar-h: 56px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(36, 72, 114, 0.12);
+    z-index: 50;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 5.26%;
+    background: linear-gradient(90deg, var(--accent), var(--warm));
+    transition: width 0.22s ease;
+  }
+
+  /* Top bar */
+  .topbar {
+    position: fixed;
+    top: 3px;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    background: rgba(255, 253, 249, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    z-index: 40;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-meta {
+    font-size: 12px;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .brand-meta { display: none; }
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: #1c3a5d;
+    border-color: #1c3a5d;
+  }
+
+  .counter {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    padding: 0 6px;
+    min-width: 58px;
+    text-align: center;
+  }
+
+  /* Outline drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 22, 25, 0.28);
+    z-index: 44;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .outline-drawer {
+    position: fixed;
+    top: calc(var(--topbar-h) + 3px);
+    left: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.08);
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+  }
+  .outline-drawer.is-open {
+    transform: translateX(0);
+  }
+  .outline-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .outline-list {
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .outline-item {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .outline-item:hover {
+    background: var(--surface-muted);
+    color: var(--ink);
+  }
+  .outline-item.is-active {
+    background: var(--accent-soft);
+    border-color: rgba(36, 72, 114, 0.22);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .outline-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    flex-shrink: 0;
+  }
+  .outline-item.is-active .outline-num {
+    color: var(--accent);
+  }
+
+  /* Main stage */
+  .stage {
+    padding-top: calc(var(--topbar-h) + 26px);
+    padding-bottom: 84px;
+    padding-left: 20px;
+    padding-right: 20px;
+    min-height: 100vh;
+  }
+
+  /* Deck Mode */
+  html[data-mode="deck"] .stage {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  html[data-mode="deck"] .slides-container {
+    width: 100%;
+    max-width: 960px;
+  }
+  html[data-mode="deck"] .slide {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    min-height: min(74vh, 660px);
+    padding: 36px 48px 44px;
+    animation: slideFade 0.18s ease;
+  }
+  html[data-mode="deck"] .slide.is-active {
+    display: block;
+  }
+  html[data-mode="deck"] .slide-cover {
+    display: none;
+  }
+  html[data-mode="deck"] .slide-cover.is-active {
+    display: flex;
+    align-items: center;
+  }
+  html[data-mode="deck"] .slide-cover .slide-inner {
+    width: 100%;
+  }
+  @keyframes slideFade {
+    from { opacity: 0.4; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scroll Mode */
+  html[data-mode="scroll"] .deck-only {
+    display: none !important;
+  }
+  html[data-mode="scroll"] .slides-container {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  html[data-mode="scroll"] .slide {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(34, 28, 18, 0.04);
+    padding: 30px 40px 36px;
+    scroll-margin-top: calc(var(--topbar-h) + 18px);
+  }
+
+  @media (max-width: 680px) {
+    html[data-mode="deck"] .slide,
+    html[data-mode="scroll"] .slide {
+      padding: 22px 20px 26px;
+      border-radius: 12px;
     }
-    body {
-      margin: 0 auto;
-      max-width: 36em;
-      padding-left: 50px;
-      padding-right: 50px;
-      padding-top: 50px;
-      padding-bottom: 50px;
-      hyphens: auto;
-      overflow-wrap: break-word;
-      text-rendering: optimizeLegibility;
-      font-kerning: normal;
+  }
+
+  /* Slide internal layout */
+  .slide-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.02em;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cover-content {
+    padding: 28px 0 12px;
+  }
+  .cover-eyebrow {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--warm);
+    background: var(--warm-soft);
+    border: 1px solid rgba(181, 84, 26, 0.22);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+  }
+  .cover-title {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    margin: 0 0 14px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .cover-subtitle {
+    font-size: 18px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+    max-width: 680px;
+  }
+  .cover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cover-pill {
+    font-size: 12px;
+    color: var(--ink-soft);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border-radius: 6px;
+  }
+
+  /* Typography */
+  .slide-body h1 {
+    font-size: 27px;
+    line-height: 1.32;
+    margin: 0 0 16px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .slide-body h2 {
+    font-size: 21px;
+    line-height: 1.38;
+    margin: 24px 0 12px;
+    color: var(--accent);
+  }
+  .slide-body h2:first-child {
+    margin-top: 0;
+  }
+  .slide-body h3 {
+    font-size: 17px;
+    line-height: 1.45;
+    margin: 18px 0 8px;
+    color: var(--ink);
+  }
+  .slide-body h4 {
+    font-size: 15px;
+    margin: 14px 0 6px;
+    color: var(--ink-soft);
+  }
+  .slide-body p {
+    margin: 0 0 14px;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  .slide-body ul, .slide-body ol {
+    margin: 0 0 16px;
+    padding-left: 24px;
+    font-size: 16px;
+  }
+  .slide-body li {
+    margin-bottom: 6px;
+  }
+  .slide-body strong {
+    color: #11161b;
+    font-weight: 600;
+  }
+  .slide-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .slide-body a:hover {
+    color: var(--warm);
+  }
+  .slide-body code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #2c3540;
+  }
+
+  /* Callout blockquote */
+  .callout {
+    margin: 16px 0;
+    padding: 14px 18px;
+    background: var(--warm-soft);
+    border-left: 4px solid var(--warm);
+    border-radius: 0 10px 10px 0;
+    color: var(--ink);
+  }
+  .callout p:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ASCII Diagram Box */
+  .diagram-box {
+    margin: 16px 0;
+    padding: 16px 20px;
+    background: var(--diagram-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .diagram-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #26313d;
+    white-space: pre;
+  }
+  .diagram-pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Code block */
+  .code-block {
+    position: relative;
+    margin: 16px 0;
+    background: var(--code-bg);
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2e3743;
+  }
+  .code-lang {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9aa7b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 16px 20px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--code-ink);
+  }
+  .code-block pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Tables */
+  .table-wrap {
+    margin: 16px 0;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--surface);
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  thead th {
+    background: var(--surface-muted);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+  tbody tr:hover td {
+    background: #faf7f0;
+  }
+
+  .slide-rule {
+    border: none;
+    border-top: 1px dashed var(--border-strong);
+    margin: 20px 0;
+  }
+
+  /* Deck bottom navigation bar */
+  .deck-footer {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 253, 249, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 24px rgba(34, 28, 18, 0.1);
+    z-index: 35;
+  }
+  .deck-hint {
+    font-size: 12px;
+    color: var(--ink-faint);
+    padding: 0 8px;
+  }
+  @media (max-width: 640px) {
+    .deck-hint { display: none; }
+  }
+
+  @media print {
+    .topbar, .progress-track, .outline-drawer, .drawer-backdrop, .deck-footer {
+      display: none !important;
     }
-    @media (max-width: 600px) {
-      body {
-        font-size: 0.9em;
-        padding: 12px;
-      }
-      h1 {
-        font-size: 1.8em;
-      }
-    }
-    @media print {
-      html {
-        background-color: white;
-      }
-      body {
-        background-color: transparent;
-        color: black;
-        font-size: 12pt;
-      }
-      p, h2, h3 {
-        orphans: 3;
-        widows: 3;
-      }
-      h2, h3, h4 {
-        page-break-after: avoid;
-      }
-    }
-    p {
-      margin: 1em 0;
-    }
-    a {
-      color: #1a1a1a;
-    }
-    a:visited {
-      color: #1a1a1a;
-    }
-    img {
-      max-width: 100%;
-    }
-    svg {
-      height: auto;
-      max-width: 100%;
-    }
-    h1, h2, h3, h4, h5, h6 {
-      margin-top: 1.4em;
-    }
-    h5, h6 {
-      font-size: 1em;
-      font-style: italic;
-    }
-    h6 {
-      font-weight: normal;
-    }
-    ol, ul {
-      padding-left: 1.7em;
-      margin-top: 1em;
-    }
-    li > ol, li > ul {
-      margin-top: 0;
-    }
-    blockquote {
-      margin: 1em 0 1em 1.7em;
-      padding-left: 1em;
-      border-left: 2px solid #e6e6e6;
-      color: #606060;
-    }
-    code {
-      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
-      font-size: 85%;
-      margin: 0;
-      hyphens: manual;
-    }
-    pre {
-      margin: 1em 0;
-      overflow: auto;
-    }
-    pre code {
+    .stage {
       padding: 0;
-      overflow: visible;
-      overflow-wrap: normal;
     }
-    .sourceCode {
-     background-color: transparent;
-     overflow: visible;
+    .slide {
+      display: block !important;
+      box-shadow: none !important;
+      border: 1px solid #ddd !important;
+      page-break-inside: avoid;
+      margin-bottom: 18px;
     }
-    hr {
-      border: none;
-      border-top: 1px solid #1a1a1a;
-      height: 1px;
-      margin: 1em 0;
-    }
-    table {
-      margin: 1em 0;
-      border-collapse: collapse;
-      width: 100%;
-      overflow-x: auto;
-      display: block;
-      font-variant-numeric: lining-nums tabular-nums;
-    }
-    table caption {
-      margin-bottom: 0.75em;
-    }
-    tbody {
-      margin-top: 0.5em;
-      border-top: 1px solid #1a1a1a;
-      border-bottom: 1px solid #1a1a1a;
-    }
-    th {
-      border-top: 1px solid #1a1a1a;
-      padding: 0.25em 0.5em 0.25em 0.5em;
-    }
-    td {
-      padding: 0.125em 0.5em 0.25em 0.5em;
-    }
-    header {
-      margin-bottom: 4em;
-      text-align: center;
-    }
-    #TOC li {
-      list-style: none;
-    }
-    #TOC ul {
-      padding-left: 1.3em;
-    }
-    #TOC > ul {
-      padding-left: 0;
-    }
-    #TOC a:not(:hover) {
-      text-decoration: none;
-    }
-    code{white-space: pre-wrap;}
-    span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
-    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
-    /* The extra [class] is a hack that increases specificity enough to
-       override a similar rule in reveal.js */
-    ul.task-list[class]{list-style: none;}
-    ul.task-list li input[type="checkbox"] {
-      font-size: inherit;
-      width: 0.8em;
-      margin: 0 0.8em 0.2em -1.6em;
-      vertical-align: middle;
-    }
-    /* CSS for syntax highlighting */
-    html { -webkit-text-size-adjust: 100%; }
-    pre > code.sourceCode { white-space: pre; position: relative; }
-    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
-    pre > code.sourceCode > span:empty { height: 1.2em; }
-    .sourceCode { overflow: visible; }
-    code.sourceCode > span { color: inherit; text-decoration: inherit; }
-    div.sourceCode { margin: 1em 0; }
-    pre.sourceCode { margin: 0; }
-    @media screen {
-    div.sourceCode { overflow: auto; }
-    }
-    @media print {
-    pre > code.sourceCode { white-space: pre-wrap; }
-    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
-    }
-    pre.numberSource code
-      { counter-reset: source-line 0; }
-    pre.numberSource code > span
-      { position: relative; left: -4em; counter-increment: source-line; }
-    pre.numberSource code > span > a:first-child::before
-      { content: counter(source-line);
-        position: relative; left: -1em; text-align: right; vertical-align: baseline;
-        border: none; display: inline-block;
-        -webkit-touch-callout: none; -webkit-user-select: none;
-        -khtml-user-select: none; -moz-user-select: none;
-        -ms-user-select: none; user-select: none;
-        padding: 0 4px; width: 4em;
-        color: #aaaaaa;
-      }
-    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
-    div.sourceCode
-      {   }
-    @media screen {
-    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
-    }
-    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
-    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
-    code span.at { color: #7d9029; } /* Attribute */
-    code span.bn { color: #40a070; } /* BaseN */
-    code span.bu { color: #008000; } /* BuiltIn */
-    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
-    code span.ch { color: #4070a0; } /* Char */
-    code span.cn { color: #880000; } /* Constant */
-    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
-    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
-    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
-    code span.dt { color: #902000; } /* DataType */
-    code span.dv { color: #40a070; } /* DecVal */
-    code span.er { color: #ff0000; font-weight: bold; } /* Error */
-    code span.ex { } /* Extension */
-    code span.fl { color: #40a070; } /* Float */
-    code span.fu { color: #06287e; } /* Function */
-    code span.im { color: #008000; font-weight: bold; } /* Import */
-    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
-    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
-    code span.op { color: #666666; } /* Operator */
-    code span.ot { color: #007020; } /* Other */
-    code span.pp { color: #bc7a00; } /* Preprocessor */
-    code span.sc { color: #4070a0; } /* SpecialChar */
-    code span.ss { color: #bb6688; } /* SpecialString */
-    code span.st { color: #4070a0; } /* String */
-    code span.va { color: #19177c; } /* Variable */
-    code span.vs { color: #4070a0; } /* VerbatimString */
-    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
-  <script
-  src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js"
-  type="text/javascript"></script>
+  }
+</style>
 </head>
 <body>
-<header id="title-block-header">
-<h1 class="title">分层 Context / WaveNet 自学讲义</h1>
-<p class="subtitle">先用形状看懂层级，再比较结构与训练结果</p>
-</header>
-<h1 id="这堂课">这堂课</h1>
-<p>本课把 Lab 02 的一次性展平
-context，改成反复合并相邻位置。核心不是复制完整音频
-WaveNet，而是理解：<strong>怎样用分层结构和参数共享，让表示看到越来越长的上下文。</strong></p>
-<table>
-<colgroup>
-<col style="width: 33%" />
-<col style="width: 33%" />
-<col style="width: 33%" />
-</colgroup>
-<thead>
-<tr>
-<th>阶段</th>
-<th>要做什么</th>
-<th>完成标志</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a href="#intuition">第一阶段：直觉</a></td>
-<td>看懂相邻位置逐层合并</td>
-<td>能手画 8 个字符的三层树</td>
-</tr>
-<tr>
-<td><a href="#implementation">第二阶段：实现</a></td>
-<td>完成 TODO 1–4</td>
-<td>flatten、block、model、sample checks 通过</td>
-</tr>
-<tr>
-<td><a href="#training">第三阶段：公平比较</a></td>
-<td>训练 flat 与 hierarchical 模型</td>
-<td>同口径记录参数、dev NLL 和吞吐</td>
-</tr>
-<tr>
-<td><a href="#derivations">第四阶段：公式与设计解释</a></td>
-<td>实验后选读</td>
-<td>能解释 receptive field、层级数和共享</td>
-</tr>
-</tbody>
-</table>
-<h1 id="intuition">第一阶段 · 把长 context 看成一棵树</h1>
-<h2 id="flat-mlp-的瓶颈">1. flat MLP 的瓶颈</h2>
-<p>Lab 02 对 <code>T</code> 个字符、<code>E</code> 维 embedding
-一次性拼接：</p>
-<pre class="text"><code>(B, T, E) -&gt; (B, T*E) -&gt; Linear(T*E, H)</code></pre>
-<p>context
-变长时，第一层输入宽度随之增长，而且所有绝对位置在一个大变换里混合。它没有显式表达“相邻字符先形成局部模式，再组合成更长模式”。</p>
-<h2 id="每两个相邻位置合并一次">2. 每两个相邻位置合并一次</h2>
-<p>以 8 个字符为例：</p>
-<pre class="text"><code>8 个字符
--&gt; 两两合并：4 个局部表示
--&gt; 两两合并：2 个更长表示
--&gt; 两两合并：1 个完整 context 表示
--&gt; 预测下一个字符</code></pre>
-<p>shape 变化是：</p>
-<pre class="text"><code>(B, 8, E)
--&gt; (B, 4, H)
--&gt; (B, 2, H)
--&gt; (B, 1, H)
--&gt; (B, V)</code></pre>
-<p>第一层每个表示看到 2 个字符，第二层看到 4 个，第三层看到 8 个。这就是
-receptive field 随层数扩大。</p>
-<h2 id="同一层为什么共享变换">3. 同一层为什么共享变换</h2>
-<p>同一个 level 的所有相邻组使用同一份 Linear/BN
-参数。这样局部模式不必为每个绝对位置各学一套变换。</p>
-<p>这是结构上的归纳偏置：它鼓励模型复用局部规律。是否比 flat MLP
-更好，仍要在参数量、训练步数和 dev NLL 接近可比的条件下测量。</p>
-<h2 id="它和完整-wavenet-的关系">4. 它和完整 WaveNet 的关系</h2>
-<p>本课借用：</p>
-<ul>
-<li>自回归的下一 token 预测；</li>
-<li>分层处理局部上下文；</li>
-<li>随深度指数增长的 receptive field。</li>
-</ul>
-<p>原始 WaveNet 用 causal、dilated convolutions 处理音频，并包含更完整的
-gated/residual 结构。本 Lab 是字符模型，不是完整音频架构复刻。</p>
-<h1 id="implementation">第二阶段 · 用 shape 驱动实现</h1>
-<h2 id="todo-1-相邻位置拼接flattenconsecutive.forward">TODO 1 ·
-相邻位置拼接：<code>FlattenConsecutive.forward</code></h2>
-<p>输入输出约定：</p>
-<pre class="text"><code>输入： (B, T, C)
-输出： (B, T/group_size, C*group_size)</code></pre>
-<p>以 group size 2 为例，只重排时间维，并把相邻两组的 channel
-按原顺序拼接：</p>
-<pre class="text"><code>[位置0的通道, 位置1的通道] -&gt; 一个新位置的 2C 通道</code></pre>
-<p>实现前检查：</p>
-<ul>
-<li>输入必须是三维。</li>
-<li><code>T</code> 必须能被 <code>group_size</code> 整除。</li>
-<li>reshape 不能改变字符先后和 channel 顺序。</li>
-<li>batch 维始终保留。</li>
-</ul>
-<p>运行：</p>
-<div class="sourceCode" id="cb6"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/06-wavenet/check_lab06_wavenet.py <span class="at">-k</span> flatten</span></code></pre></div>
-<p>公开检查用 <code>(1,4,3)</code> 验证 <code>(1,2,6)</code>
-和精确元素顺序；另一个检查要求不兼容的时间维抛出
-<code>ValueError</code>。</p>
-<h2 id="todo-2-一个分层-blockhierarchicalblock">TODO 2 · 一个分层
-block：<code>HierarchicalBlock</code></h2>
-<p>组合顺序固定为：</p>
-<pre class="text"><code>FlattenConsecutive(group_size)
--&gt; Linear(group_size * input_channels, output_channels, bias=False)
--&gt; BatchNorm1d(output_channels)
--&gt; Tanh</code></pre>
-<p>Linear 的输入宽度必须使用<strong>拼接后的 channel
-数</strong>，不是原来的 <code>input_channels</code>。</p>
-<p>对 <code>(B,8,3)</code>、group size 2、输出宽度 7：</p>
-<pre class="text"><code>(B, 8, 3) -&gt; (B, 4, 6) -&gt; (B, 4, 7)</code></pre>
-<p>运行：</p>
-<div class="sourceCode" id="cb9"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/06-wavenet/check_lab06_wavenet.py <span class="at">-k</span> block</span></code></pre></div>
-<h2 id="todo-3-组装完整模型wavenetnamemodel">TODO 3 ·
-组装完整模型：<code>WaveNetNameModel</code></h2>
-<p>从 embedding 开始，重复 block，直到时间维变成 1：</p>
-<pre class="text"><code>inputs    (B, block_size)
-embedding (B, block_size, E)
-blocks    (B, 1, H)
-head      (B, V)</code></pre>
-<p>构造时：</p>
-<ul>
-<li>保存 <code>self.block_size</code>。</li>
-<li>注册 embedding、<code>nn.ModuleList</code> 形式的 blocks 和最终
-head。</li>
-<li>根据 group size 验证能否形成完整二叉/多叉层级；基础 Lab
-不接受不能整除到底的 block size。</li>
-<li>第一层输入 channel 是 embedding
-宽度，后续层使用上一层的输出宽度。</li>
-</ul>
-<p>forward 最后只移除 singleton time 维。不要使用不带维度的
-<code>squeeze()</code>：当 <code>B=1</code> 时，它会把 batch
-维也删掉。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb11"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/06-wavenet/check_lab06_wavenet.py <span class="at">-k</span> model</span></code></pre></div>
-<h2 id="todo-4-生成循环不变sample_wavenet">TODO 4 ·
-生成循环不变：<code>sample_wavenet</code></h2>
-<p>模型结构变了，但从 context 到下一字符的接口没变：</p>
-<pre class="text"><code>从 block_size 个边界 token 开始
--&gt; 取当前 context，增加 batch 维
--&gt; model.eval() 且 no_grad 下得到 logits
--&gt; softmax 抽样
--&gt; 边界则停止，否则左移并追加
--&gt; 达到 max_length 停止</code></pre>
-<p>因为模型含 BatchNorm，采样必须使用 eval；函数返回前恢复模型原来的
-train/eval 状态。生成多个名字时沿用同一 generator，不要每个名字重置
-seed。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb13"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/06-wavenet/check_lab06_wavenet.py <span class="at">-k</span> sample</span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/06-wavenet/check_lab06_wavenet.py</span></code></pre></div>
-<h1 id="training">第三阶段 · 训练与公平比较</h1>
-<p>比较：</p>
-<ol type="1">
-<li>flat MLP，<code>block_size=8</code>。</li>
-<li>hierarchical model，<code>block_size=8, group_size=2</code>。</li>
-<li>hierarchical model，<code>block_size=16, group_size=2</code>。</li>
-</ol>
-<p>尽量让第一组对照的参数量接近，并记录：</p>
-<table>
-<thead>
-<tr>
-<th>项目</th>
-<th>为什么必须记录</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>参数量</td>
-<td>防止把更大模型的收益归给层级结构</td>
-</tr>
-<tr>
-<td>context 长度</td>
-<td>block size 16 同时增加了输入信息</td>
-</tr>
-<tr>
-<td>train/dev NLL</td>
-<td>区分拟合与泛化</td>
-</tr>
-<tr>
-<td>steps/s 或 wall-clock</td>
-<td>层级结构也有计算代价</td>
-</tr>
-<tr>
-<td>steps、batch size、seed</td>
-<td>保证训练预算和可复现性</td>
-</tr>
-<tr>
-<td>固定 seed 样本</td>
-<td>只作定性观察，不替代 dev NLL</td>
-</tr>
-</tbody>
-</table>
-<p>先在 <code>notes.md</code> 写预测，再填结果。block size 8 与 16
-的比较不是纯结构 ablation，因为 context 也变了；结论中要明确这一点。</p>
-<h2 id="常见失败">常见失败</h2>
-<table>
-<thead>
-<tr>
-<th>现象</th>
-<th>先查什么</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>reshape 后元素顺序变了</td>
-<td>是否按 <code>(B,T,C)</code> 合并相邻时间位置</td>
-</tr>
-<tr>
-<td>Linear 输入宽度错误</td>
-<td>是否使用 <code>group_size * input_channels</code></td>
-</tr>
-<tr>
-<td>B=1 时输出 shape 错误</td>
-<td>是否用了 unrestricted <code>squeeze()</code></td>
-</tr>
-<tr>
-<td>构造 block size 6 的模型</td>
-<td>基础 Lab 要求能按 group size 整除到底</td>
-</tr>
-<tr>
-<td>采样结果随 batch 异常变化</td>
-<td>是否切到 eval 并使用 running statistics</td>
-</tr>
-<tr>
-<td>调用采样后模型一直停在 eval</td>
-<td>是否恢复调用前的 training 状态</td>
-</tr>
-<tr>
-<td>声称层级一定更好</td>
-<td>是否控制参数量、训练预算和 context</td>
-</tr>
-</tbody>
-</table>
-<h1 id="derivations">第四阶段 · 公式与设计解释（实验后选读）</h1>
-<h2 id="每层-receptive-field-为什么翻倍">1. 每层 receptive field
-为什么翻倍</h2>
-<p>group size 为 2、无重叠时，第一层每个表示汇总 2
-个原字符；第二层的每个输入已经汇总 2 个，再合并两个就得到 4 个。经过
-<span class="math inline">\(L\)</span> 层：</p>
-<p><span class="math display">\[
-\operatorname{receptive\_field}=2^L.
-\]</span></p>
-<p>一般 group size 为 <span class="math inline">\(g\)</span>
-时，理想完整树下为 <span
-class="math inline">\(g^L\)</span>。这里说的是一个输出表示能看到的原字符范围，不是参数量。</p>
-<h2 id="为什么-block-size-8-需要三层">2. 为什么 block size 8
-需要三层</h2>
-<p>每经过一个 block，时间维从 <span class="math inline">\(T\)</span>
-变成 <span class="math inline">\(T/g\)</span>。要在 <span
-class="math inline">\(L\)</span> 层后到 1：</p>
-<p><span class="math display">\[
-\frac{T}{g^L}=1
-\quad\Rightarrow\quad
-T=g^L
-\quad\Rightarrow\quad
-L=\log_g T.
-\]</span></p>
-<p>所以 <code>T=8, g=2</code> 时 <span
-class="math inline">\(L=3\)</span>。若
-<code>T=6, g=2</code>，某一层之后无法继续形成完整二叉树，基础实现因此拒绝。</p>
-<h2 id="参数量与-receptive-field-不是同一件事">3. 参数量与 receptive
-field 不是同一件事</h2>
-<p>receptive field 由“每个位置合并多少输入、合并多少层”决定；参数量还受
-embedding 宽度、hidden 宽度、每层的投影矩阵影响。</p>
-<p>同一个 receptive field 可以配不同 hidden
-width，得到完全不同的参数量。因此报告层级模型时必须同时写结构、宽度和参数总数。</p>
-<h2 id="参数共享改变了什么">4. 参数共享改变了什么</h2>
-<p>同一层对 <span class="math inline">\(T/g\)</span>
-个位置复用同一个变换。若每个绝对位置各有一个独立变换，参数会随位置数增加，也无法直接把某个位置学到的局部模式用于另一个位置。</p>
-<p>层级共享不是“参数更少就一定更好”，而是引入局部复用的归纳偏置；最终效果由公平实验判断。</p>
-<h2 id="为什么采样代码几乎不用改">5. 为什么采样代码几乎不用改</h2>
-<p>无论 flat 还是 hierarchical，模型最终都实现：</p>
-<p><span class="math display">\[
-(B,T)\rightarrow(B,V).
-\]</span></p>
-<p>它仍把固定 context
-映射为下一字符分布。自回归循环只依赖这个接口，不需要知道内部是一次展平还是多层合并。</p>
-<h2 id="自测">自测</h2>
-<ol type="1">
-<li>对 <code>(B,8,10)</code>、hidden width 64，逐层写出 shape。</li>
-<li>每个 level 的一个表示分别受到多少原字符影响？</li>
-<li>同一层级共享了什么，flat 第一层没有显式共享什么？</li>
-<li>本 Lab 没有复制原始 WaveNet 的哪些部分？</li>
-<li>为什么 receptive field 扩大不等于参数一定同比增加？</li>
-<li>为什么模型内部变化后，自回归采样仍然相同？</li>
-</ol>
-<h2 id="阅读">阅读</h2>
-<ul>
-<li><a href="https://arxiv.org/abs/1609.03499">van den Oord et al.,
-WaveNet (2016)</a></li>
-</ul>
-<p>完成模型后，重点看 causality、dilation 和 receptive-field
-growth。论文用于设计背景，不需要先读懂完整音频架构才开始本 Lab。</p>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="btn" id="outlineToggle" aria-expanded="false" aria-controls="outlineDrawer">目录</button>
+      <span class="brand-title">WaveNet 层次化上下文模型：把长序列折成一棵树</span>
+      <span class="brand-meta">02 · Makemore 从零构建语言模型 · Lecture 06</span>
+    </div>
+    <div class="topbar-right">
+      <span class="counter deck-only" id="topCounter">1 / 19</span>
+      <button type="button" class="btn btn-primary" id="modeToggle">切换为讲义滚动模式</button>
+    </div>
+  </header>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="outline-drawer" id="outlineDrawer" aria-label="Slide outline">
+    <div class="outline-header">
+      <span>讲义目录（19 页）</span>
+      <button type="button" class="btn" id="outlineClose">关闭</button>
+    </div>
+    <nav class="outline-list" id="outlineList">
+      <button type="button" class="outline-item is-active" data-slide="0"><span class="outline-num">01</span><span class="outline-text">WaveNet 层次化上下文模型：把长序列折成一棵树</span></button><button type="button" class="outline-item" data-slide="1"><span class="outline-num">02</span><span class="outline-text">今天要解决的核心问题</span></button><button type="button" class="outline-item" data-slide="2"><span class="outline-num">03</span><span class="outline-text">痛点：扁平 MLP 面对长上下文的 2 个局限</span></button><button type="button" class="outline-item" data-slide="3"><span class="outline-num">04</span><span class="outline-text">新思路：像拼乐高一样，把 8 个字符折成二叉树</span></button><button type="button" class="outline-item" data-slide="4"><span class="outline-num">05</span><span class="outline-text">起名字时间：什么是感受野（Receptive Field）？</span></button><button type="button" class="outline-item" data-slide="5"><span class="outline-num">06</span><span class="outline-text">张量手术第 1 步：手算 FlattenConsecutive(2)</span></button><button type="button" class="outline-item" data-slide="6"><span class="outline-num">07</span><span class="outline-text">张量手术第 2 步：FlattenConsecutive 的形状契约</span></button><button type="button" class="outline-item" data-slide="7"><span class="outline-num">08</span><span class="outline-text">参数共享的魔法：拿一把“2 字符印章”盖遍整句话</span></button><button type="button" class="outline-item" data-slide="8"><span class="outline-num">09</span><span class="outline-text">PyTorch 揭秘：3D 张量进 nn.Linear = 1D 卷积</span></button><button type="button" class="outline-item" data-slide="9"><span class="outline-num">10</span><span class="outline-text">3D BatchNorm1d：为什么要跨 (B, T) 两维求平均？</span></button><button type="button" class="outline-item" data-slide="10"><span class="outline-num">11</span><span class="outline-text">组装标准积木：HierarchicalBlock 四件套</span></button><button type="button" class="outline-item" data-slide="11"><span class="outline-num">12</span><span class="outline-text">全景追踪：WaveNetNameModel 完整 Shape 流水线</span></button><button type="button" class="outline-item" data-slide="12"><span class="outline-num">13</span><span class="outline-text">实战表现：短训 300 步看看层次模型的威力</span></button><button type="button" class="outline-item" data-slide="13"><span class="outline-num">14</span><span class="outline-text">自回归采样：8 字滑动窗口如何逐字滚动？</span></button><button type="button" class="outline-item" data-slide="14"><span class="outline-num">15</span><span class="outline-text">工程避坑（一）：致命的 x.squeeze() vs x.squeeze(1)</span></button><button type="button" class="outline-item" data-slide="15"><span class="outline-num">16</span><span class="outline-text">工程避坑（二）：采样时的 eval() 切换与现场恢复</span></button><button type="button" class="outline-item" data-slide="16"><span class="outline-num">17</span><span class="outline-text">诚实边界：我们借用了 WaveNet 的什么，没复制什么？</span></button><button type="button" class="outline-item" data-slide="17"><span class="outline-num">18</span><span class="outline-text">通往下一章的桥梁：固定二叉树 → 动态自注意力</span></button><button type="button" class="outline-item" data-slide="18"><span class="outline-num">19</span><span class="outline-text">本课核心收获、下课预告与 Lab 06 导览</span></button>
+    </nav>
+  </aside>
+
+  <main class="stage">
+    <div class="slides-container" id="slidesContainer">
+      <section class="slide slide-cover is-active" id="slide-1" data-index="0"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>1 / 19</span></div><div class="slide-body"><div class="cover-content"><div class="cover-eyebrow">02 · Makemore 从零构建语言模型 · Lecture 06</div><h1 class="cover-title">WaveNet 层次化上下文模型：把长序列折成一棵树</h1><p class="cover-subtitle">用二叉树逐层融合字符，从局部词根看到完整名字</p><div class="cover-meta"><span class="cover-pill">共 19 页讲义</span><span class="cover-pill">支持 幻灯片模式 / 讲义滚动模式 切换</span></div></div></div></div></section><section class="slide" id="slide-2" data-index="1"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>2 / 19</span></div><div class="slide-body"><h1>今天要解决的核心问题</h1>
+<p>前面的 Context MLP 只看前 <strong>3 个字符</strong> 来猜第 4 个字符。如果想让模型看得更远——比如一次看前 <strong>8 个甚至 16 个字符</strong>，直接把原来的扁平 MLP 拉宽行不行？</p>
+<p>这节课我们只死磕一个核心问题：</p>
+<blockquote class="callout"><p><strong>怎么优雅地消化更长的上下文（8 个字符），让模型先看懂相邻字母组合、再拼出音节和整词，而不是在第一层把所有位置一锅烩？</strong></p></blockquote>
+<p>今天分四幕走完：</p>
+<ol><li><strong>痛点与新思路</strong>：扁平 MLP 哪里吃力？如何把 8 个字符折成一棵二叉树（<code>8 → 4 → 2 → 1</code>）？</li><li><strong>核心张量手术</strong>：手算 <code>FlattenConsecutive</code>，看懂 3D <code>Linear</code> 参数共享与 3D <code>BatchNorm1d</code>。</li><li><strong>组装完整模型</strong>：串起 <code>HierarchicalBlock</code> 与 <code>WaveNetNameModel</code>，追踪每一层形状。</li><li><strong>采样避坑与展望</strong>：避开 <code>squeeze()</code> 与 <code>eval()</code> 两大陷阱，架起通往 <strong>Transformer</strong> 的桥梁。</li></ol></div></div></section><section class="slide" id="slide-3" data-index="2"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>3 / 19</span></div><div class="slide-body"><h1>痛点：扁平 MLP 面对长上下文的 2 个局限</h1>
+<p>把 Lab 02 的扁平 MLP 直接扩到 <code>block_size = 8</code>、<code>E = 10</code>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>输入 8 个字符: (B, 8, 10)  ──一步拍扁──►  (B, 80)  ──大线性层──►  (B, H)</code></pre></figure>
+<p>一口气把 8 个字符揉进同一个矩阵乘法，暴露出两个明显短板：</p>
+<ol><li><strong>信息过早大杂烩</strong>：第 1 个字符和第 8 个字符在第一层就混在一起，网络缺少“先看相邻两字成音节、再把音节拼词根”的渐进消化过程。</li><li><strong>局部规律无法复用</strong>：假如模型在位置 <code>(0, 1)</code> 学会了 <code>&quot;ch&quot;</code> 的拼写规律，可当 <code>&quot;ch&quot;</code> 出现在位置 <code>(4, 5)</code> 时，对应的是权重矩阵里完全不同的列，它必须<strong>重新学一遍</strong>！</li></ol>
+<blockquote class="callout"><p><strong>解决方向</strong>：别一次性拍扁 8 个字——<strong>每一层只合并相邻的一对，层层递进，并且同层共享同一套权重！</strong></p></blockquote></div></div></section><section class="slide" id="slide-4" data-index="3"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>4 / 19</span></div><div class="slide-body"><h1>新思路：像拼乐高一样，把 8 个字符折成二叉树</h1>
+<p>人类读单词是 <strong>字母 → 双字母组合 → 音节/词根 → 整词</strong> 一层层理解的。我们可以把 8 个字符折成一棵 3 层二叉树：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>原始输入:    [c0]  [c1]  [c2]  [c3]  [c4]  [c5]  [c6]  [c7]     长度 = 8
+               \    /      \    /      \    /      \    /
+第 1 层融合:    [p0]        [p1]        [p2]        [p3]        长度 = 4
+                  \          /            \          /
+第 2 层融合:          [q0]                    [q1]              长度 = 2
+                        \                      /
+第 3 层融合:                      [r0]                          长度 = 1
+                                   │
+                                   ▼
+                           预测下一个字符 logits (V,)</code></pre></figure>
+<ul><li>每一层只负责把<strong>相邻的 2 个位置</strong>（<code>group_size = 2</code>）合并成 1 个更高层的表示；</li><li>时间长度每过一层砍半：<strong><code>8 → 4 → 2 → 1</code></strong>，只需 <code>3</code> 层就能把 8 个字符的信息优雅地汇总到树顶！</li></ul></div></div></section><section class="slide" id="slide-5" data-index="4"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>5 / 19</span></div><div class="slide-body"><h1>起名字时间：什么是感受野（Receptive Field）？</h1>
+<p>刚才那棵树里，越往上走，单个节点代表的信息范围越大。深度学习里给这个范围起了一个高频名字：</p>
+<blockquote class="callout"><p><strong>感受野（Receptive Field）</strong>：某一层里的<strong>单个特征向量</strong>，一共“看到”了多少个原始输入字符？</p></blockquote>
+<p>对照 3 层二叉树，一眼就能数清每一层的视野：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">所处位置</th><th style="text-align:center">序列长度 <code>T</code></th><th style="text-align:center">单个位置的感受野</th><th style="text-align:left">直观类比（读英文名字）</th></tr></thead><tbody><tr><td style="text-align:left">刚过 Embedding</td><td style="text-align:center"><code>8</code></td><td style="text-align:center"><code>1</code> 个字符</td><td style="text-align:left">单个字母（<code>e</code>, <code>l</code>）</td></tr><tr><td style="text-align:left">经过 Block 1</td><td style="text-align:center"><code>4</code></td><td style="text-align:center"><code>2</code> 个字符</td><td style="text-align:left">双字母组合（<code>el</code>, <code>iz</code>）</td></tr><tr><td style="text-align:left">经过 Block 2</td><td style="text-align:center"><code>2</code></td><td style="text-align:center"><code>4</code> 个字符</td><td style="text-align:left">音节 / 词根（<code>eliz</code>, <code>abet</code>）</td></tr><tr><td style="text-align:left">经过 Block 3</td><td style="text-align:center"><code>1</code></td><td style="text-align:center"><code>8</code> 个字符</td><td style="text-align:left">完整名字的上下文语义</td></tr></tbody></table></div>
+<p><strong>一般规律</strong>：每层合并 <code>g</code> 个相邻位置，经过 <code>L</code> 层后，感受野大小为 <strong><code>g^L</code></strong>——呈<strong>指数级增长</strong>！</p></div></div></section><section class="slide" id="slide-6" data-index="5"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>6 / 19</span></div><div class="slide-body"><h1>张量手术第 1 步：手算 <code>FlattenConsecutive(2)</code></h1>
+<p>怎么在 PyTorch 里把“相邻的 2 个位置拼到一起”？先拿一个极小的具体张量手算一遍！</p>
+<p>假设输入形状是 <strong><code>(1, 4, 3)</code></strong>（<code>B = 1</code> 条样本、<code>T = 4</code> 个时间步、每步 <code>C = 3</code> 个数字），内容就是 <code>0</code> 到 <code>11</code>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>输入 inputs, 形状 = (1, 4, 3):
+  时间步 0: [ 0,  1,  2]
+  时间步 1: [ 3,  4,  5]   ──两两首尾拼接──►  新时间步 0: [ 0,  1,  2,   3,  4,  5]
+  时间步 2: [ 6,  7,  8]
+  时间步 3: [ 9, 10, 11]   ──两两首尾拼接──►  新时间步 1: [ 6,  7,  8,   9, 10, 11]
+
+输出 output, 形状 = (1, 2, 6):
+  [[[0, 1, 2, 3, 4, 5],
+    [6, 7, 8, 9, 10, 11]]]</code></pre></figure>
+<ul><li>内存里的数据顺序其实完全没动，只是用 <code>reshape</code> 重新划分了“时间步”和“通道”的边界！</li><li>第 0 组严格保留 <code>[位置0, 位置1]</code>，第 1 组严格保留 <code>[位置2, 位置3]</code>，先后顺序丝毫不乱。</li></ul></div></div></section><section class="slide" id="slide-7" data-index="6"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>7 / 19</span></div><div class="slide-body"><h1>张量手术第 2 步：<code>FlattenConsecutive</code> 的形状契约</h1>
+<p>把刚才的手算写成通用的 PyTorch 模块 <code>FlattenConsecutive(group_size)</code>：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python"># 把 (B, T, C) 变形为 (B, T // g, C * g)
+return inputs.reshape(
+  batch_size,
+  time_steps // self.group_size,
+  channels * self.group_size,
+)</code></pre></div>
+<p>为了防止脏数据悄悄把形状搞坏，入口处必须加上<strong>两道安检门</strong>：</p>
+<ol><li><strong>维度检查</strong>：输入必须是 3D 张量（<code>inputs.ndim == 3</code>），否则立刻抛出 <code>ValueError</code>；</li><li><strong>整除检查</strong>：时间长度 <code>T</code> 必须能被 <code>group_size</code> 整除（例如 <code>T = 5, g = 2</code> 凑不成完整配对，立刻抛出 <code>ValueError</code>）。</li></ol>
+<blockquote class="callout"><p><strong>重要细节</strong>：即使 <code>B = 1</code> 或 <code>T // g = 1</code>，也绝不把长度为 1 的维度挤掉，始终保持规范的 3D 输出 <code>(B, T // g, C * g)</code>。</p></blockquote></div></div></section><section class="slide" id="slide-8" data-index="7"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>8 / 19</span></div><div class="slide-body"><h1>参数共享的魔法：拿一把“2 字符印章”盖遍整句话</h1>
+<p>经过 <code>FlattenConsecutive(2)</code> 后，8 个字符变成了 4 对相邻字符，形状 <code>(B, 4, 2*E)</code>。</p>
+<p>接下来，我们给这 4 对字符盖上<strong>同一把印章</strong>（同一个权重矩阵 <code>W</code>，形状 <code>(2*E, H)</code>）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>位置 (0, 1) 的双字符向量 (2*E)  ──┐
+位置 (2, 3) 的双字符向量 (2*E)  ──┼──► 全部乘上【同一份】权重 W ──► 4 个高层特征 (B, 4, H)
+位置 (4, 5) 的双字符向量 (2*E)  ──┤
+位置 (6, 7) 的双字符向量 (2*E)  ──┘</code></pre></figure>
+<p>这样做带来了两个立竿见影的好处：</p>
+<ul><li><strong>位置无关的复用</strong>：不管 <code>&quot;ch&quot;</code>、<code>&quot;th&quot;</code>、<code>&quot;an&quot;</code> 出现在名字的开头、中间还是结尾，都是同一把印章在识别，<strong>学一次、处处会用</strong>！</li><li><strong>参数极其节省</strong>：不用为 4 个位置各买 4 套独立矩阵，权重数量直接压缩为原来的 1/4。</li></ul></div></div></section><section class="slide" id="slide-9" data-index="8"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>9 / 19</span></div><div class="slide-body"><h1>PyTorch 揭秘：3D 张量进 <code>nn.Linear</code> = 1D 卷积</h1>
+<p>在代码里，怎么实现“拿同一份权重 <code>W</code> 分别乘 4 个时间步”？需要写 <code>for t in range(4):</code> 循环吗？</p>
+<p><strong>完全不需要！直接喂给普通的 <code>nn.Linear(2*E, H, bias=False)</code> 就行！</strong></p>
+<p>PyTorch 的 <code>nn.Linear</code> 永远<strong>只对张量的最后一个维度</strong>做矩阵乘法，前面的 <code>(B, T&#x27;)</code> 全部自动当作并行的批处理维度：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>输入形状: (B, 4, 2*E)
+权重形状:       (2*E, H)   ◀── 只作用在最后一维！
+输出形状: (B, 4, H)</code></pre></figure>
+<blockquote class="callout"><p><strong>起名字时间</strong>：把同一组权重像印章一样沿着时间轴步进滑动、每次盖住相邻 <code>g</code> 个位置——这在深度学习里就是 <strong>卷积核宽度 = <code>g</code>、步长 = <code>g</code> 的一维卷积（1D Convolution）</strong>！</p></blockquote></div></div></section><section class="slide" id="slide-10" data-index="9"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>10 / 19</span></div><div class="slide-body"><h1>3D <code>BatchNorm1d</code>：为什么要跨 <code>(B, T)</code> 两维求平均？</h1>
+<p>在线性层后面，我们接上从 Lab 04 复用的 <code>BatchNorm1d(H)</code>。这里有一个非常关键的 3D 细节！</p>
+<p>假设当前张量形状是 <strong><code>(B=4, T=4, H=48)</code></strong>——4 条样本、每条 4 个时间步、每个时间步 48 个通道。该沿着哪些维度算均值和方差？</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">统计方式</th><th style="text-align:center">求均值/方差的维度</th><th style="text-align:center">每个通道看到的样本数</th><th style="text-align:center">均值形状</th><th style="text-align:left">结论</th></tr></thead><tbody><tr><td style="text-align:left">只沿 <code>dim=0</code></td><td style="text-align:center"><code>(0,)</code></td><td style="text-align:center">仅 <code>4</code> 个</td><td style="text-align:center"><code>(1, 4, 48)</code></td><td style="text-align:left">❌ 错！和 <code>running_mean (48,)</code> 形状对不上</td></tr><tr><td style="text-align:left"><strong>同时沿 <code>(0, 1)</code></strong></td><td style="text-align:center"><strong><code>(0, 1)</code></strong></td><td style="text-align:center"><strong><code>4 × 4 = 16</code> 个</strong></td><td style="text-align:center"><strong><code>(1, 1, 48)</code></strong></td><td style="text-align:left">✅ <strong>对！完美对齐且统计量稳了 4 倍！</strong></td></tr></tbody></table></div>
+<p><strong>直觉</strong>：既然这 <code>T = 4</code> 个时间步是由<strong>同一份权重 <code>W</code></strong> 算出来的，它们的通道分布理应服从同一套统计规律。把 <code>B × T = 16</code> 个位置并成同一个大池子算均值方差，不仅形状完美兼容 <code>running_mean (H,)</code>，有效批大小还白赚了 <code>T</code> 倍！</p></div></div></section><section class="slide" id="slide-11" data-index="10"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>11 / 19</span></div><div class="slide-body"><h1>组装标准积木：<code>HierarchicalBlock</code> 四件套</h1>
+<p>把前面三样零件接上激活函数 <code>Tanh</code>，就封装成了本课可无限堆叠的标准积木 <strong><code>HierarchicalBlock</code></strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>inputs (B, T, C_in)
+  │
+  ▼  1. FlattenConsecutive(g)              ──►  (B, T // g, C_in * g)
+  ▼  2. Linear(C_in * g, C_out, bias=False)──►  (B, T // g, C_out)
+  ▼  3. BatchNorm1d(C_out)                 ──►  (B, T // g, C_out)
+  ▼  4. Tanh()                             ──►  (B, T // g, C_out)</code></pre></figure>
+<p><strong>复习彩蛋（联动 Lecture 04 &amp; 05）</strong>：为什么第 2 步 <code>nn.Linear</code> 刻意写 <strong><code>bias=False</code></strong>？</p>
+<ul><li>Lecture 05 我们亲手验证过：紧跟在 BatchNorm 之前的偏置 <code>b1</code> 会在去均值时被精确抵消，梯度恒为 <code>0</code>；</li><li>平移工作全权交给 <code>BatchNorm1d</code> 自带的 <code>beta</code> 参数，省参数又干净！</li></ul></div></div></section><section class="slide" id="slide-12" data-index="11"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>12 / 19</span></div><div class="slide-body"><h1>全景追踪：<code>WaveNetNameModel</code> 完整 Shape 流水线</h1>
+<p>把多个 <code>HierarchicalBlock</code> 叠在一起，就组成了 <code>WaveNetNameModel</code>。代入实战配置：<strong><code>B=4, block_size=8, E=10, H=48, g=2, V=27</code></strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">步骤</th><th style="text-align:left">模块</th><th style="text-align:center">输入形状</th><th style="text-align:center">输出形状</th><th style="text-align:center">感受野</th></tr></thead><tbody><tr><td style="text-align:center">0</td><td style="text-align:left">输入索引 <code>inputs</code></td><td style="text-align:center">—</td><td style="text-align:center"><code>(4, 8)</code></td><td style="text-align:center">—</td></tr><tr><td style="text-align:center">1</td><td style="text-align:left"><code>self.embedding</code></td><td style="text-align:center"><code>(4, 8)</code></td><td style="text-align:center"><code>(4, 8, 10)</code></td><td style="text-align:center"><code>1</code> 字</td></tr><tr><td style="text-align:center">2</td><td style="text-align:left"><code>self.blocks[0]</code> (<code>20 -&gt; 48</code>)</td><td style="text-align:center"><code>(4, 8, 10)</code></td><td style="text-align:center"><code>(4, 4, 48)</code></td><td style="text-align:center"><code>2</code> 字</td></tr><tr><td style="text-align:center">3</td><td style="text-align:left"><code>self.blocks[1]</code> (<code>96 -&gt; 48</code>)</td><td style="text-align:center"><code>(4, 4, 48)</code></td><td style="text-align:center"><code>(4, 2, 48)</code></td><td style="text-align:center"><code>4</code> 字</td></tr><tr><td style="text-align:center">4</td><td style="text-align:left"><code>self.blocks[2]</code> (<code>96 -&gt; 48</code>)</td><td style="text-align:center"><code>(4, 2, 48)</code></td><td style="text-align:center"><code>(4, 1, 48)</code></td><td style="text-align:center"><code>8</code> 字</td></tr><tr><td style="text-align:center">5</td><td style="text-align:left"><code>x.squeeze(1)</code></td><td style="text-align:center"><code>(4, 1, 48)</code></td><td style="text-align:center"><code>(4, 48)</code></td><td style="text-align:center"><code>8</code> 字</td></tr><tr><td style="text-align:center">6</td><td style="text-align:left"><code>self.head</code> (<code>48 -&gt; 27</code>)</td><td style="text-align:center"><code>(4, 48)</code></td><td style="text-align:center"><code>(4, 27)</code></td><td style="text-align:center">预测第 9 字</td></tr></tbody></table></div>
+<p><strong>初始化安检</strong>：<code>WaveNetNameModel.__init__</code> 必须校验 <code>block_size</code> 是 <code>group_size</code> 的精确正整数次幂（例如 <code>block_size=6, g=2</code> 折不到 <code>1</code>，应立即抛出 <code>ValueError</code>）。</p></div></div></section><section class="slide" id="slide-13" data-index="12"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>13 / 19</span></div><div class="slide-body"><h1>实战表现：短训 300 步看看层次模型的威力</h1>
+<p>直接运行 <code>lab06_wavenet.py</code>（仅 <strong><code>12,057</code></strong> 个参数，在普通 CPU 上短训 300 步仅约 1~3 秒）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>[1] 逐层张量形状追踪: (4, 8) -&gt; (4, 8, 10) -&gt; (4, 4, 48) -&gt; (4, 2, 48) -&gt; (4, 1, 48) -&gt; (4, 48) -&gt; (4, 27)
+[2] 训练完成: 300 steps | Train NLL: 2.4291 | Dev NLL: 2.4359
+[3] 采样生成示例: visxylan, lalis, waberhien, dorbin ...</code></pre></figure>
+<ul><li>仅仅 300 步小批量更新，一个看 8 个字的层次网络就迅速逼近并超过 Bigram 天花板；</li><li><strong>更严谨的科学比较</strong>（将在 Lecture 07 展开）：要判断 WaveNet 到底比扁平 MLP 强多少，必须在<strong>相同词表切分、相近参数量、相同训练预算</strong>下对比 <code>dev NLL</code> 与吞吐速度！</li></ul></div></div></section><section class="slide" id="slide-14" data-index="13"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>14 / 19</span></div><div class="slide-body"><h1>自回归采样：8 字滑动窗口如何逐字滚动？</h1>
+<p>训练好后，如何让 <code>WaveNetNameModel</code> 造出新名字？方法和 Lecture 02 一脉相承，只是窗口扩大到了 <code>block_size = 8</code>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>初始窗口 (B=1, T=8):  [., ., ., ., ., ., ., .]  ──► model ──► softmax ──► 抽到 &#x27;d&#x27;
+第 2 步  (B=1, T=8):  [., ., ., ., ., ., ., d]  ──► model ──► softmax ──► 抽到 &#x27;o&#x27;
+第 3 步  (B=1, T=8):  [., ., ., ., ., ., d, o]  ──► model ──► softmax ──► 抽到 &#x27;r&#x27;
+...
+一直滚动，直到抽中结束符 &#x27;.&#x27; 或达到 max_length！</code></pre></figure>
+<p>请注意一个至关重要的细节：<strong>采样时，每次只送进 1 条上下文，批大小永远是 <code>B = 1</code>！</strong></p>
+<p>而正是这个 <strong><code>B = 1</code></strong>，会在工程上触发两个非常隐蔽的致命陷阱——接下来两页我们逐个排雷！</p></div></div></section><section class="slide" id="slide-15" data-index="14"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>15 / 19</span></div><div class="slide-body"><h1>工程避坑（一）：致命的 <code>x.squeeze()</code> vs <code>x.squeeze(1)</code></h1>
+<p>回看流水线第 5 步：经过全部 <code>HierarchicalBlock</code> 后，张量形状是 <code>(B, 1, H)</code>，需要把长度为 <code>1</code> 的时间维去掉，变成 <code>(B, H)</code> 送给 <code>self.head</code>。</p>
+<p>如果随手写成不带参数的 <code>x = x.squeeze()</code>，<strong>训练时完全看不出毛病，一到采样就会当场崩坏</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">运行场景</th><th style="text-align:center">批大小 <code>B</code></th><th style="text-align:center">挤压前形状</th><th style="text-align:center"><code>x.squeeze()</code>（❌ 危险）</th><th style="text-align:center"><code>x.squeeze(1)</code>（✅ 安全）</th></tr></thead><tbody><tr><td style="text-align:left">训练 batch</td><td style="text-align:center"><code>B = 32</code></td><td style="text-align:center"><code>(32, 1, 48)</code></td><td style="text-align:center"><code>(32, 48)</code>（侥幸过关）</td><td style="text-align:center"><code>(32, 48)</code></td></tr><tr><td style="text-align:left"><strong>采样推理</strong></td><td style="text-align:center"><strong><code>B = 1</code></strong></td><td style="text-align:center"><strong><code>(1, 1, 48)</code></strong></td><td style="text-align:center"><strong><code>(48,)</code>（批维被挤没了！）</strong></td><td style="text-align:center"><strong><code>(1, 48)</code>（完好无损）</strong></td></tr></tbody></table></div>
+<ul><li>无参的 <code>squeeze()</code> 会把<strong>所有长度为 1 的维度</strong>一锅端；</li><li><strong>铁律</strong>：永远显式指定要移除的轴——<strong><code>x = x.squeeze(1)</code></strong>，牢牢守住输出 <code>(B, vocab_size)</code> 的二维契约！</li></ul></div></div></section><section class="slide" id="slide-16" data-index="15"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>16 / 19</span></div><div class="slide-body"><h1>工程避坑（二）：采样时的 <code>eval()</code> 切换与现场恢复</h1>
+<p>第二个 <code>B = 1</code> 陷阱藏在最后一层 <code>BatchNorm1d</code> 里：</p>
+<ul><li>到达最后一层时，输入形状已经是 <code>(1, 1, H)</code>——<strong>有效样本数 <code>B × T = 1 × 1 = 1</code></strong>！</li><li>如果模型还停留在 <code>train()</code> 模式，单条样本算出的方差是 <strong><code>0</code></strong>，归一化会直接崩坏，甚至还会污染 <code>running_mean / running_var</code>！</li></ul>
+<p>因此 <code>sample_wavenet</code> 必须严格遵守<strong>状态守卫模板</strong>：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">was_training = model.training     # ① 记住调用前的模式（可能是 train，也可能是 eval）
+model.eval()                      # ② 切到 eval 模式，改用滑动均值与方差
+try:
+  with torch.no_grad():           # ③ 关掉梯度追踪，且直接使用调用方传入的 generator（不私自重设种子）
+    ...
+finally:
+  model.train(was_training)       # ④ 无论正常返回还是中途报错，都原样恢复模式！</code></pre></div></div></div></section><section class="slide" id="slide-17" data-index="16"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>17 / 19</span></div><div class="slide-body"><h1>诚实边界：我们借用了 WaveNet 的什么，没复制什么？</h1>
+<p>本课模型叫 <code>WaveNetNameModel</code>，但我们必须诚实区分<strong>“核心思想”</strong>和<strong>“原始音频论文的工程扩展”</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">我们借用了（核心思想）</th><th style="text-align:left">我们刻意没复制（音频波形细节）</th></tr></thead><tbody><tr><td style="text-align:left">二叉树层次结构（<code>8 → 4 → 2 → 1</code>）</td><td style="text-align:left">空洞因果卷积（Dilated Causal Convolutions）</td></tr><tr><td style="text-align:left">感受野随层数指数扩大（<code>g^L</code>）</td><td style="text-align:left">门控激活单元（<code>tanh(x) * sigmoid(x)</code>）</td></tr><tr><td style="text-align:left">同层时间步权重共享（1D 卷积视角）</td><td style="text-align:left">跨层残差连接与跳跃输出（Residual &amp; Skip Connections）</td></tr></tbody></table></div>
+<blockquote class="callout"><p>教学里剥离外围组件，是为了让你用不到 150 行代码，把<strong>“层次感受野 + 参数共享”</strong>这一核心设计看得清清楚楚。</p></blockquote></div></div></section><section class="slide" id="slide-18" data-index="17"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>18 / 19</span></div><div class="slide-body"><h1>通往下一章的桥梁：固定二叉树 → 动态自注意力</h1>
+<p>站在 <code>WaveNetNameModel</code> 的山顶往前看，你会自然发现一个新瓶颈：</p>
+<ol><li><strong>信息绕远路</strong>：在固定二叉树里，位置 <code>0</code> 和位置 <code>7</code> 必须一路爬到树顶（第 3 层）才能第一次“见面”；</li><li><strong>配对路线写死</strong>：无论输入什么文本，模型永远只能先合并 <code>(0, 1)</code>、<code>(2, 3)</code>，不能根据当前词义动态决定“谁该关注谁”。</li></ol>
+<figure class="diagram-box"><pre class="diagram-pre"><code>WaveNet（本课）:       固定二叉树路径  ──►  按预设邻接位置逐层聚合
+Transformer（03 章）:  自注意力机制    ──►  任意两个位置根据内容直接连线！</code></pre></figure>
+<p>当你带着“感受野”和“跨位置信息融合”这两个问题走进 <strong>03 · Transformer</strong>，Self-Attention 就会显得水到渠成！</p></div></div></section><section class="slide" id="slide-19" data-index="18"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>19 / 19</span></div><div class="slide-body"><h1>本课核心收获、下课预告与 Lab 06 导览</h1>
+<p><strong>本课 4 条带走的核心直觉</strong>：</p>
+<ol><li><strong>层次化融合</strong>：相比扁平 MLP 一锅烩，二叉树 <code>8 → 4 → 2 → 1</code> 用 <code>L = log_g(T)</code> 层就能实现 <code>g^L</code> 的指数级感受野。</li><li><strong><code>FlattenConsecutive</code> + 3D <code>Linear</code> = 1D 卷积</strong>：3D 张量进 <code>nn.Linear</code> 天然沿时间轴共享权重，局部规律学一次处处复用。</li><li><strong>3D <code>BatchNorm1d</code> 跨 <code>(B, T)</code> 归一化</strong>：线性层配合 <code>bias=False</code>，同时把有效批大小放大 <code>T</code> 倍。</li><li><strong>推理双防线</strong>：移除时间维永远写 <code>x.squeeze(1)</code>；采样永远用 <code>was_training</code> + <code>try...finally</code> 守护 <code>train/eval</code> 状态。</li></ol>
+<blockquote class="callout"><p><strong>下课预告（Lecture 07 · 结课对照与科学实验方法）</strong>： 从 Lecture 01 到 Lecture 06，我们一路搭出了 5 代模型。下一课作为 <code>02-makemore</code> 结课总复盘，我们将把所有模型拉到<strong>同一条起跑线</strong>做公平对照与受控消融实验，学会用科学证据而非“挑好看的样本”评判模型！</p></blockquote>
+<div class="code-block"><span class="code-lang">bash</span><pre><code class="language-bash"># 一键运行教学演示（打印 8-&gt;4-&gt;2-&gt;1 形状追踪、300 步快速训练与 8 个生成名字）
+uv run python 02-makemore/06-wavenet/lab06_wavenet.py
+
+# 运行全部单元测试验证 4 个核心组件与采样状态恢复
+uv run pytest -q 02-makemore/06-wavenet/check_lab06_wavenet.py</code></pre></div>
+<p>打开 <a href="lab06_wavenet.py">lab06_wavenet.py</a>，顺着代码里的 <strong>4 个 <code>【重点环节】</code></strong> 对照本讲精读即可。</p></div></div></section>
+    </div>
+  </main>
+
+  <footer class="deck-footer deck-only" aria-label="Slide navigation">
+    <button type="button" class="btn" id="prevBtn">← 上一页</button>
+    <span class="counter" id="bottomCounter">1 / 19</span>
+    <button type="button" class="btn" id="nextBtn">下一页 →</button>
+    <span class="deck-hint">键盘 ← / → / Space 翻页</span>
+  </footer>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const outlineItems = Array.from(document.querySelectorAll('.outline-item'));
+  const progressFill = document.getElementById('progressFill');
+  const topCounter = document.getElementById('topCounter');
+  const bottomCounter = document.getElementById('bottomCounter');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const modeToggle = document.getElementById('modeToggle');
+  const outlineToggle = document.getElementById('outlineToggle');
+  const outlineClose = document.getElementById('outlineClose');
+  const outlineDrawer = document.getElementById('outlineDrawer');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+  const total = slides.length;
+  let current = 0;
+  let mode = 'deck';
+
+  function loadSavedMode() {
+    try {
+      const saved = localStorage.getItem('makemore_slides_mode');
+      if (saved === 'scroll' || saved === 'deck') return saved;
+    } catch (_) {}
+    return 'deck';
+  }
+
+  function saveMode(nextMode) {
+    try {
+      localStorage.setItem('makemore_slides_mode', nextMode);
+    } catch (_) {}
+  }
+
+  function setDrawer(open) {
+    outlineDrawer.classList.toggle('is-open', open);
+    drawerBackdrop.classList.toggle('is-open', open);
+    outlineToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateUI() {
+    slides.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    outlineItems.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    const label = (current + 1) + ' / ' + total;
+    topCounter.textContent = label;
+    bottomCounter.textContent = label;
+    prevBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= total - 1;
+    if (mode === 'deck') {
+      const pct = total > 1 ? ((current + 1) / total) * 100 : 100;
+      progressFill.style.width = pct.toFixed(2) + '%';
+    }
+  }
+
+  function goTo(index, updateHash) {
+    const clamped = Math.max(0, Math.min(total - 1, index));
+    current = clamped;
+    updateUI();
+    if (mode === 'scroll') {
+      slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    if (updateHash !== false) {
+      history.replaceState(null, '', '#slide-' + (current + 1));
+    }
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    root.setAttribute('data-mode', mode);
+    modeToggle.textContent = mode === 'deck' ? '切换为讲义滚动模式' : '切换为幻灯片模式';
+    saveMode(mode);
+    updateUI();
+    if (mode === 'scroll') {
+      updateScrollProgress();
+      requestAnimationFrame(() => {
+        slides[current].scrollIntoView({ behavior: 'instant', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
+
+  function updateScrollProgress() {
+    if (mode !== 'scroll') return;
+    const doc = document.documentElement;
+    const scrollable = doc.scrollHeight - window.innerHeight;
+    const pct = scrollable > 0 ? Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)) : 100;
+    progressFill.style.width = pct.toFixed(2) + '%';
+  }
+
+  function jumpToHash(rawHash) {
+    if (!rawHash || rawHash === '#') return false;
+    const id = decodeURIComponent(rawHash.slice(1));
+    const slideMatch = /^slide-(\d+)$/.exec(id);
+    if (slideMatch) {
+      goTo(parseInt(slideMatch[1], 10) - 1, false);
+      return true;
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const parentSlide = target.closest('.slide');
+      if (parentSlide) {
+        const idx = parseInt(parentSlide.dataset.index || '0', 10);
+        goTo(idx, false);
+        if (mode === 'scroll') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  prevBtn.addEventListener('click', () => goTo(current - 1));
+  nextBtn.addEventListener('click', () => goTo(current + 1));
+  modeToggle.addEventListener('click', () => setMode(mode === 'deck' ? 'scroll' : 'deck'));
+  outlineToggle.addEventListener('click', () => setDrawer(!outlineDrawer.classList.contains('is-open')));
+  outlineClose.addEventListener('click', () => setDrawer(false));
+  drawerBackdrop.addEventListener('click', () => setDrawer(false));
+
+  outlineItems.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.slide || '0', 10);
+      setDrawer(false);
+      goTo(idx);
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (jumpToHash(href)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = (event.target && event.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (event.key === 'Escape') {
+      setDrawer(false);
+      return;
+    }
+    if (mode !== 'deck') return;
+
+    if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+      event.preventDefault();
+      goTo(current + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      goTo(current - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goTo(total - 1);
+    }
+  });
+
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  window.addEventListener('hashchange', () => jumpToHash(window.location.hash));
+
+  setMode(loadSavedMode());
+  jumpToHash(window.location.hash);
+})();
+</script>
 </body>
 </html>

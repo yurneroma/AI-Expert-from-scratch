@@ -1,601 +1,958 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN" xml:lang="zh-CN">
+<html lang="zh-CN" data-mode="deck">
 <head>
-  <meta charset="utf-8" />
-  <meta name="generator" content="pandoc" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <title>手写反向传播自学讲义</title>
-  <style>
-    html {
-      color: #1a1a1a;
-      background-color: #fdfdfd;
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手写反向传播：把 Autograd 拆成透明零件</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-muted: #f2ede3;
+    --ink: #1e2328;
+    --ink-soft: #545c65;
+    --ink-faint: #7c848d;
+    --border: #e3dccf;
+    --border-strong: #cfc5b4;
+    --accent: #244872;
+    --accent-soft: #eaf0f7;
+    --warm: #b5541a;
+    --warm-soft: #fbf1e8;
+    --code-bg: #1e242c;
+    --code-ink: #edf1f5;
+    --diagram-bg: #f9f6ee;
+    --shadow: 0 14px 36px rgba(34, 28, 18, 0.08), 0 2px 8px rgba(34, 28, 18, 0.04);
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Consolas", "PingFang SC", monospace;
+    --topbar-h: 56px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(36, 72, 114, 0.12);
+    z-index: 50;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 5.26%;
+    background: linear-gradient(90deg, var(--accent), var(--warm));
+    transition: width 0.22s ease;
+  }
+
+  /* Top bar */
+  .topbar {
+    position: fixed;
+    top: 3px;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    background: rgba(255, 253, 249, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    z-index: 40;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-meta {
+    font-size: 12px;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .brand-meta { display: none; }
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: #1c3a5d;
+    border-color: #1c3a5d;
+  }
+
+  .counter {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    padding: 0 6px;
+    min-width: 58px;
+    text-align: center;
+  }
+
+  /* Outline drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 22, 25, 0.28);
+    z-index: 44;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .outline-drawer {
+    position: fixed;
+    top: calc(var(--topbar-h) + 3px);
+    left: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.08);
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+  }
+  .outline-drawer.is-open {
+    transform: translateX(0);
+  }
+  .outline-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .outline-list {
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .outline-item {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .outline-item:hover {
+    background: var(--surface-muted);
+    color: var(--ink);
+  }
+  .outline-item.is-active {
+    background: var(--accent-soft);
+    border-color: rgba(36, 72, 114, 0.22);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .outline-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    flex-shrink: 0;
+  }
+  .outline-item.is-active .outline-num {
+    color: var(--accent);
+  }
+
+  /* Main stage */
+  .stage {
+    padding-top: calc(var(--topbar-h) + 26px);
+    padding-bottom: 84px;
+    padding-left: 20px;
+    padding-right: 20px;
+    min-height: 100vh;
+  }
+
+  /* Deck Mode */
+  html[data-mode="deck"] .stage {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  html[data-mode="deck"] .slides-container {
+    width: 100%;
+    max-width: 960px;
+  }
+  html[data-mode="deck"] .slide {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    min-height: min(74vh, 660px);
+    padding: 36px 48px 44px;
+    animation: slideFade 0.18s ease;
+  }
+  html[data-mode="deck"] .slide.is-active {
+    display: block;
+  }
+  html[data-mode="deck"] .slide-cover {
+    display: none;
+  }
+  html[data-mode="deck"] .slide-cover.is-active {
+    display: flex;
+    align-items: center;
+  }
+  html[data-mode="deck"] .slide-cover .slide-inner {
+    width: 100%;
+  }
+  @keyframes slideFade {
+    from { opacity: 0.4; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scroll Mode */
+  html[data-mode="scroll"] .deck-only {
+    display: none !important;
+  }
+  html[data-mode="scroll"] .slides-container {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  html[data-mode="scroll"] .slide {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(34, 28, 18, 0.04);
+    padding: 30px 40px 36px;
+    scroll-margin-top: calc(var(--topbar-h) + 18px);
+  }
+
+  @media (max-width: 680px) {
+    html[data-mode="deck"] .slide,
+    html[data-mode="scroll"] .slide {
+      padding: 22px 20px 26px;
+      border-radius: 12px;
     }
-    body {
-      margin: 0 auto;
-      max-width: 36em;
-      padding-left: 50px;
-      padding-right: 50px;
-      padding-top: 50px;
-      padding-bottom: 50px;
-      hyphens: auto;
-      overflow-wrap: break-word;
-      text-rendering: optimizeLegibility;
-      font-kerning: normal;
+  }
+
+  /* Slide internal layout */
+  .slide-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.02em;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cover-content {
+    padding: 28px 0 12px;
+  }
+  .cover-eyebrow {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--warm);
+    background: var(--warm-soft);
+    border: 1px solid rgba(181, 84, 26, 0.22);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+  }
+  .cover-title {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    margin: 0 0 14px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .cover-subtitle {
+    font-size: 18px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+    max-width: 680px;
+  }
+  .cover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cover-pill {
+    font-size: 12px;
+    color: var(--ink-soft);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border-radius: 6px;
+  }
+
+  /* Typography */
+  .slide-body h1 {
+    font-size: 27px;
+    line-height: 1.32;
+    margin: 0 0 16px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .slide-body h2 {
+    font-size: 21px;
+    line-height: 1.38;
+    margin: 24px 0 12px;
+    color: var(--accent);
+  }
+  .slide-body h2:first-child {
+    margin-top: 0;
+  }
+  .slide-body h3 {
+    font-size: 17px;
+    line-height: 1.45;
+    margin: 18px 0 8px;
+    color: var(--ink);
+  }
+  .slide-body h4 {
+    font-size: 15px;
+    margin: 14px 0 6px;
+    color: var(--ink-soft);
+  }
+  .slide-body p {
+    margin: 0 0 14px;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  .slide-body ul, .slide-body ol {
+    margin: 0 0 16px;
+    padding-left: 24px;
+    font-size: 16px;
+  }
+  .slide-body li {
+    margin-bottom: 6px;
+  }
+  .slide-body strong {
+    color: #11161b;
+    font-weight: 600;
+  }
+  .slide-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .slide-body a:hover {
+    color: var(--warm);
+  }
+  .slide-body code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #2c3540;
+  }
+
+  /* Callout blockquote */
+  .callout {
+    margin: 16px 0;
+    padding: 14px 18px;
+    background: var(--warm-soft);
+    border-left: 4px solid var(--warm);
+    border-radius: 0 10px 10px 0;
+    color: var(--ink);
+  }
+  .callout p:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ASCII Diagram Box */
+  .diagram-box {
+    margin: 16px 0;
+    padding: 16px 20px;
+    background: var(--diagram-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .diagram-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #26313d;
+    white-space: pre;
+  }
+  .diagram-pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Code block */
+  .code-block {
+    position: relative;
+    margin: 16px 0;
+    background: var(--code-bg);
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2e3743;
+  }
+  .code-lang {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9aa7b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 16px 20px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--code-ink);
+  }
+  .code-block pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Tables */
+  .table-wrap {
+    margin: 16px 0;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--surface);
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  thead th {
+    background: var(--surface-muted);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+  tbody tr:hover td {
+    background: #faf7f0;
+  }
+
+  .slide-rule {
+    border: none;
+    border-top: 1px dashed var(--border-strong);
+    margin: 20px 0;
+  }
+
+  /* Deck bottom navigation bar */
+  .deck-footer {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 253, 249, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 24px rgba(34, 28, 18, 0.1);
+    z-index: 35;
+  }
+  .deck-hint {
+    font-size: 12px;
+    color: var(--ink-faint);
+    padding: 0 8px;
+  }
+  @media (max-width: 640px) {
+    .deck-hint { display: none; }
+  }
+
+  @media print {
+    .topbar, .progress-track, .outline-drawer, .drawer-backdrop, .deck-footer {
+      display: none !important;
     }
-    @media (max-width: 600px) {
-      body {
-        font-size: 0.9em;
-        padding: 12px;
-      }
-      h1 {
-        font-size: 1.8em;
-      }
-    }
-    @media print {
-      html {
-        background-color: white;
-      }
-      body {
-        background-color: transparent;
-        color: black;
-        font-size: 12pt;
-      }
-      p, h2, h3 {
-        orphans: 3;
-        widows: 3;
-      }
-      h2, h3, h4 {
-        page-break-after: avoid;
-      }
-    }
-    p {
-      margin: 1em 0;
-    }
-    a {
-      color: #1a1a1a;
-    }
-    a:visited {
-      color: #1a1a1a;
-    }
-    img {
-      max-width: 100%;
-    }
-    svg {
-      height: auto;
-      max-width: 100%;
-    }
-    h1, h2, h3, h4, h5, h6 {
-      margin-top: 1.4em;
-    }
-    h5, h6 {
-      font-size: 1em;
-      font-style: italic;
-    }
-    h6 {
-      font-weight: normal;
-    }
-    ol, ul {
-      padding-left: 1.7em;
-      margin-top: 1em;
-    }
-    li > ol, li > ul {
-      margin-top: 0;
-    }
-    blockquote {
-      margin: 1em 0 1em 1.7em;
-      padding-left: 1em;
-      border-left: 2px solid #e6e6e6;
-      color: #606060;
-    }
-    code {
-      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
-      font-size: 85%;
-      margin: 0;
-      hyphens: manual;
-    }
-    pre {
-      margin: 1em 0;
-      overflow: auto;
-    }
-    pre code {
+    .stage {
       padding: 0;
-      overflow: visible;
-      overflow-wrap: normal;
     }
-    .sourceCode {
-     background-color: transparent;
-     overflow: visible;
+    .slide {
+      display: block !important;
+      box-shadow: none !important;
+      border: 1px solid #ddd !important;
+      page-break-inside: avoid;
+      margin-bottom: 18px;
     }
-    hr {
-      border: none;
-      border-top: 1px solid #1a1a1a;
-      height: 1px;
-      margin: 1em 0;
-    }
-    table {
-      margin: 1em 0;
-      border-collapse: collapse;
-      width: 100%;
-      overflow-x: auto;
-      display: block;
-      font-variant-numeric: lining-nums tabular-nums;
-    }
-    table caption {
-      margin-bottom: 0.75em;
-    }
-    tbody {
-      margin-top: 0.5em;
-      border-top: 1px solid #1a1a1a;
-      border-bottom: 1px solid #1a1a1a;
-    }
-    th {
-      border-top: 1px solid #1a1a1a;
-      padding: 0.25em 0.5em 0.25em 0.5em;
-    }
-    td {
-      padding: 0.125em 0.5em 0.25em 0.5em;
-    }
-    header {
-      margin-bottom: 4em;
-      text-align: center;
-    }
-    #TOC li {
-      list-style: none;
-    }
-    #TOC ul {
-      padding-left: 1.3em;
-    }
-    #TOC > ul {
-      padding-left: 0;
-    }
-    #TOC a:not(:hover) {
-      text-decoration: none;
-    }
-    code{white-space: pre-wrap;}
-    span.smallcaps{font-variant: small-caps;}
-    div.columns{display: flex; gap: min(4vw, 1.5em);}
-    div.column{flex: auto; overflow-x: auto;}
-    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
-    /* The extra [class] is a hack that increases specificity enough to
-       override a similar rule in reveal.js */
-    ul.task-list[class]{list-style: none;}
-    ul.task-list li input[type="checkbox"] {
-      font-size: inherit;
-      width: 0.8em;
-      margin: 0 0.8em 0.2em -1.6em;
-      vertical-align: middle;
-    }
-    /* CSS for syntax highlighting */
-    html { -webkit-text-size-adjust: 100%; }
-    pre > code.sourceCode { white-space: pre; position: relative; }
-    pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
-    pre > code.sourceCode > span:empty { height: 1.2em; }
-    .sourceCode { overflow: visible; }
-    code.sourceCode > span { color: inherit; text-decoration: inherit; }
-    div.sourceCode { margin: 1em 0; }
-    pre.sourceCode { margin: 0; }
-    @media screen {
-    div.sourceCode { overflow: auto; }
-    }
-    @media print {
-    pre > code.sourceCode { white-space: pre-wrap; }
-    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
-    }
-    pre.numberSource code
-      { counter-reset: source-line 0; }
-    pre.numberSource code > span
-      { position: relative; left: -4em; counter-increment: source-line; }
-    pre.numberSource code > span > a:first-child::before
-      { content: counter(source-line);
-        position: relative; left: -1em; text-align: right; vertical-align: baseline;
-        border: none; display: inline-block;
-        -webkit-touch-callout: none; -webkit-user-select: none;
-        -khtml-user-select: none; -moz-user-select: none;
-        -ms-user-select: none; user-select: none;
-        padding: 0 4px; width: 4em;
-        color: #aaaaaa;
-      }
-    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
-    div.sourceCode
-      {   }
-    @media screen {
-    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
-    }
-    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
-    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
-    code span.at { color: #7d9029; } /* Attribute */
-    code span.bn { color: #40a070; } /* BaseN */
-    code span.bu { color: #008000; } /* BuiltIn */
-    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
-    code span.ch { color: #4070a0; } /* Char */
-    code span.cn { color: #880000; } /* Constant */
-    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
-    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
-    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
-    code span.dt { color: #902000; } /* DataType */
-    code span.dv { color: #40a070; } /* DecVal */
-    code span.er { color: #ff0000; font-weight: bold; } /* Error */
-    code span.ex { } /* Extension */
-    code span.fl { color: #40a070; } /* Float */
-    code span.fu { color: #06287e; } /* Function */
-    code span.im { color: #008000; font-weight: bold; } /* Import */
-    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
-    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
-    code span.op { color: #666666; } /* Operator */
-    code span.ot { color: #007020; } /* Other */
-    code span.pp { color: #bc7a00; } /* Preprocessor */
-    code span.sc { color: #4070a0; } /* SpecialChar */
-    code span.ss { color: #bb6688; } /* SpecialString */
-    code span.st { color: #4070a0; } /* String */
-    code span.va { color: #19177c; } /* Variable */
-    code span.vs { color: #4070a0; } /* VerbatimString */
-    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
-  <script
-  src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js"
-  type="text/javascript"></script>
+  }
+</style>
 </head>
 <body>
-<header id="title-block-header">
-<h1 class="title">手写反向传播自学讲义</h1>
-<p class="subtitle">把 autograd 拆开成可核对的局部规则</p>
-</header>
-<h1 id="这堂课">这堂课</h1>
-<p>本课对下面的计算图手写 backward：</p>
-<pre class="text"><code>embedding -&gt; affine -&gt; batchnorm -&gt; tanh -&gt; affine -&gt; cross entropy</code></pre>
-<p>目标不是取代 autograd，而是理解它必须完成的
-bookkeeping。<strong>本课本身就是推导练习，但不需要先把整张图推完才写代码。</strong>
-先运行 forward、建立 shape ledger，再从 loss
-端一次实现一个局部规则；详细证明放在后面。</p>
-<table>
-<colgroup>
-<col style="width: 33%" />
-<col style="width: 33%" />
-<col style="width: 33%" />
-</colgroup>
-<thead>
-<tr>
-<th>阶段</th>
-<th>要做什么</th>
-<th>完成标志</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a href="#intuition">第一阶段：直觉与 forward</a></td>
-<td>看懂上游梯度和多路径累加</td>
-<td>能画出 forward 缓存和 shape</td>
-</tr>
-<tr>
-<td><a href="#implementation">第二阶段：分段实现</a></td>
-<td>从 logits 反向写到 embedding</td>
-<td>output、BN、全参数 checks 依次通过</td>
-</tr>
-<tr>
-<td><a href="#training">第三阶段：对齐与故障实验</a></td>
-<td>完成 <code>compare_gradients</code></td>
-<td>每个参数有误差报告，并解释一次故意失败</td>
-</tr>
-<tr>
-<td><a href="#derivations">第四阶段：局部规则推导</a></td>
-<td>实现后复盘</td>
-<td>能推导 CE、matmul、broadcast 和多路径规则</td>
-</tr>
-</tbody>
-</table>
-<h1 id="intuition">第一阶段 · 先建立反向记账直觉</h1>
-<h2 id="backward-是在回答什么">1. backward 是在回答什么</h2>
-<p>forward 已经算出 loss。backward 从“loss
-对自己变化的敏感度”开始，逐节点问：</p>
-<blockquote>
-<p>如果中间张量的某个元素变一点，loss
-会变多少？这个变化继续来自哪些输入？</p>
-</blockquote>
-<p>每个节点接收上游梯度，再把贡献发给它的输入。一个张量如果沿多条路径影响
-loss，最终梯度必须把所有路径相加。</p>
-<p>因此 backward 不是一串需要死记的矩阵公式，而是两件重复的事：</p>
-<ul>
-<li>用局部导数传递上游梯度。</li>
-<li>把广播、reshape、重复 index 造成的多条贡献正确收回原 shape。</li>
-</ul>
-<h2 id="先读已经给出的-forward">2. 先读已经给出的 forward</h2>
-<p><code>forward_loss</code> 不需要你实现。先运行并阅读缓存：</p>
-<pre class="text"><code>emb = C[inputs]
-embcat = reshape(emb)
-hprebn = embcat @ W1 + b1
-bnmean = mean(hprebn)
-bndiff = hprebn - bnmean
-bnvar = mean(bndiff**2)
-bnvar_inv = (bnvar + eps)**-0.5
-bnraw = bndiff * bnvar_inv
-hpreact = bngain * bnraw + bnbias
-h = tanh(hpreact)
-logits = h @ W2 + b2
-loss = mean NLL</code></pre>
-<p>每个 backward 结果必须与对应 forward 张量 shape 相同：</p>
-<table>
-<thead>
-<tr>
-<th>Tensor</th>
-<th>Shape</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>inputs</code></td>
-<td><code>(B, T)</code></td>
-</tr>
-<tr>
-<td><code>emb</code></td>
-<td><code>(B, T, E)</code></td>
-</tr>
-<tr>
-<td><code>embcat</code></td>
-<td><code>(B, T*E)</code></td>
-</tr>
-<tr>
-<td><code>hprebn</code></td>
-<td><code>(B, H)</code></td>
-</tr>
-<tr>
-<td><code>logits</code></td>
-<td><code>(B, V)</code></td>
-</tr>
-</tbody>
-</table>
-<p>先跑：</p>
-<div class="sourceCode" id="cb3"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/05-backprop/check_lab05_backprop.py <span class="at">-k</span> forward</span></code></pre></div>
-<h2 id="先决定调试顺序">3. 先决定调试顺序</h2>
-<p>从输出向输入走：</p>
-<pre class="text"><code>dlogits
--&gt; dW2, db2, dh
--&gt; dhpreact
--&gt; BatchNorm 中间梯度
--&gt; dW1, db1, dembcat
--&gt; demb, dC</code></pre>
-<p>第一个 mismatch 通常才是原因，后面的 mismatch
-往往只是它的后果。不要先找“误差最大的参数”。</p>
-<h1 id="implementation">第二阶段 · 从 loss 端分段实现</h1>
-<h2 id="输出层先让最靠近-loss-的一段对齐">1. 输出层：先让最靠近 loss
-的一段对齐</h2>
-<p>平均 cross entropy 的合并规则：</p>
-<div class="sourceCode" id="cb5"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>dlogits <span class="op">=</span> probs.clone()</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>dlogits[<span class="bu">range</span>(B), targets] <span class="op">-=</span> <span class="dv">1</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>dlogits <span class="op">/=</span> B</span></code></pre></div>
-<p>其中 <code>probs = softmax(logits)</code>。clone 避免把 forward
-缓存中的概率原地改坏；<code>/B</code> 来自 batch 平均。</p>
-<p>接着反向输出 affine 和 tanh：</p>
-<pre class="text"><code>dW2 = h.T @ dlogits
-db2 = dlogits.sum(dim=0)
-dh = dlogits @ W2.T
-dhpreact = dh * (1 - h**2)</code></pre>
-<p>先在 <code>manual_backward</code>
-中返回这一段需要的中间键和参数键，再运行：</p>
-<div class="sourceCode" id="cb7"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/05-backprop/check_lab05_backprop.py <span class="at">-k</span> output_layer</span></code></pre></div>
-<p>检查
-<code>logits</code>、<code>h</code>、<code>W2</code>、<code>b2</code>。不要等整张图写完才开始核对。</p>
-<h2 id="batchnorm逐行反转-forward-图">2. BatchNorm：逐行反转 forward
-图</h2>
-<p>从 <code>dhpreact</code> 开始，先处理最后的仿射：</p>
-<pre class="text"><code>dbngain = 按广播收回 (dhpreact * bnraw)
-dbnbias = 按广播收回 dhpreact
-dbnraw = dhpreact * bngain</code></pre>
-<p>然后沿 forward 的相反顺序处理：</p>
-<pre class="text"><code>bnraw
-&lt;- bnvar_inv, bndiff
-&lt;- bnvar, bndiff2
-&lt;- bndiff
-&lt;- bnmean, hprebn</code></pre>
-<p>这里至少有两处多路径：</p>
-<ul>
-<li><code>bndiff</code> 直接进 <code>bnraw</code>，也通过
-<code>bndiff2 → bnvar → bnvar_inv</code> 影响 loss。</li>
-<li><code>hprebn</code> 直接进 <code>bndiff</code>，也通过
-<code>bnmean → bndiff</code> 影响 loss。</li>
-</ul>
-<p>每条路径先算出贡献，再相加；覆盖赋值会丢掉其中一路。广播回原始小
-shape 时要沿扩展轴求和，mean
-的反向则要把上游贡献分回所有参与平均的元素。</p>
-<p>运行：</p>
-<div class="sourceCode" id="cb10"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/05-backprop/check_lab05_backprop.py <span class="at">-k</span> batchnorm</span></code></pre></div>
-<p>检查
-<code>hpreact</code>、<code>bnraw</code>、<code>hprebn</code>、<code>bngain</code>、<code>bnbias</code>。如果失败，只在这段内部从后往前找第一个错误。</p>
-<h2 id="第一层与-embedding恢复布局并累加重复下标">3. 第一层与
-embedding：恢复布局并累加重复下标</h2>
-<p>继续反向：</p>
-<pre class="text"><code>dhprebn
--&gt; dW1 = embcat.T @ dhprebn
--&gt; db1 = dhprebn.sum(dim=0)
--&gt; dembcat = dhprebn @ W1.T
--&gt; demb = dembcat.reshape(B, T, E)</code></pre>
-<p>reshape 只改变索引布局，不改变值；backward 恢复原布局即可。</p>
-<p>embedding 前向是
-<code>emb = C[inputs]</code>。同一个字符可能被多个样本和位置重复选中，所以：</p>
-<div class="sourceCode" id="cb12"><pre
-class="sourceCode python"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>dC <span class="op">=</span> torch.zeros_like(C)</span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>dC.index_add_(<span class="dv">0</span>, inputs.reshape(<span class="op">-</span><span class="dv">1</span>), demb.reshape(<span class="op">-</span><span class="dv">1</span>, E))</span></code></pre></div>
-<p>不能用普通赋值覆盖重复下标的贡献。</p>
-<p>最后补齐 <code>b1</code>、<code>W1</code>、<code>C</code>
-等所有参数，运行：</p>
-<div class="sourceCode" id="cb13"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/05-backprop/check_lab05_backprop.py <span class="at">-k</span> all_parameters</span></code></pre></div>
-<h1 id="training">第三阶段 · 对齐、报告和故意失败</h1>
-<h2 id="todo-2-用-autograd-做独立验证compare_gradients">TODO 2 · 用
-autograd 做独立验证：<code>compare_gradients</code></h2>
-<p>autograd 只负责提供参考答案，不参与生成 manual
-结果。对每个参数报告：</p>
-<pre class="text"><code>close
-exact
-max_abs_error
-relative_error</code></pre>
-<p>比较原则：</p>
-<ul>
-<li><code>torch.equal</code>
-要求逐元素完全一致，代数等价但归约顺序不同时不保证。</li>
-<li><code>torch.allclose</code> 使用脚手架给定的严格
-<code>atol</code>、<code>rtol</code>。</li>
-<li>最大绝对误差和相对误差帮助判断差异是浮点归约还是规则错误。</li>
-<li>每次重新运行 autograd 前清空旧梯度，避免与 stale gradient
-比较。</li>
-</ul>
-<p>运行完整检查：</p>
-<div class="sourceCode" id="cb15"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span> 02-makemore/05-backprop/check_lab05_backprop.py</span></code></pre></div>
-<h2 id="必做故障实验">必做故障实验</h2>
-<p>故意删掉一个 broadcast reduction 或把 <code>index_add_</code>
-改成覆盖赋值，先在 <code>notes.md</code> 预测：</p>
-<ol type="1">
-<li>会在哪个 shape 或数值上失败？</li>
-<li>哪个离 loss 最近的中间梯度仍正确？</li>
-<li>哪个梯度是第一个错误点？</li>
-</ol>
-<p>运行并记录后恢复实现。这个实验比“最后一次全绿”更能说明你是否理解
-reduction 和 accumulation。</p>
-<h2 id="常见失败">常见失败</h2>
-<table>
-<thead>
-<tr>
-<th>现象</th>
-<th>先查什么</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>输出层梯度整体差 B 倍</td>
-<td>mean cross entropy 是否漏 <code>/B</code></td>
-</tr>
-<tr>
-<td>改概率后 forward 结果异常</td>
-<td>是否忘了 clone 就原地修改</td>
-</tr>
-<tr>
-<td>bias 或 gain 梯度 shape 不对</td>
-<td>broadcast backward 是否漏求和</td>
-</tr>
-<tr>
-<td>BN 梯度偏小</td>
-<td>是否覆盖了一条多路径贡献</td>
-</tr>
-<tr>
-<td>embedding 只有少数下标正确</td>
-<td>重复 index 是否覆盖而非累加</td>
-</tr>
-<tr>
-<td>所有参数都差一点点</td>
-<td>是否比较了旧 autograd 梯度，或方差约定不一致</td>
-</tr>
-</tbody>
-</table>
-<h1 id="derivations">第四阶段 · 局部规则推导（实现后复盘）</h1>
-<h2 id="反向链式法则与多路径">1. 反向链式法则与多路径</h2>
-<p>若 <span class="math inline">\(z=f(x,y)\)</span>，上游梯度为 <span
-class="math inline">\(\partial L/\partial z\)</span>，则：</p>
-<p><span class="math display">\[
-\frac{\partial L}{\partial x}
-=\frac{\partial L}{\partial z}\frac{\partial z}{\partial x},
-\qquad
-\frac{\partial L}{\partial y}
-=\frac{\partial L}{\partial z}\frac{\partial z}{\partial y}.
-\]</span></p>
-<p>若同一个 <span class="math inline">\(x\)</span> 通过 <span
-class="math inline">\(z_1,z_2\)</span> 两条路径影响 loss：</p>
-<p><span class="math display">\[
-\frac{\partial L}{\partial x}
-=\frac{\partial L}{\partial z_1}\frac{\partial z_1}{\partial x}
-+\frac{\partial L}{\partial z_2}\frac{\partial z_2}{\partial x}.
-\]</span></p>
-<p>这就是所有“gradient accumulation”的共同来源。</p>
-<h2 id="softmax-mean-cross-entropy">2. softmax + mean cross entropy</h2>
-<p>单个样本真实类别为 <span class="math inline">\(y\)</span>：</p>
-<p><span class="math display">\[
-\ell=-\log p_y,
-\qquad
-\frac{\partial\ell}{\partial z_j}=p_j-\mathbf1[j=y].
-\]</span></p>
-<p>batch 损失 <span
-class="math inline">\(L=\frac1B\sum_m\ell_m\)</span>，所以第 <span
-class="math inline">\(m\)</span> 行还要乘 <span
-class="math inline">\(1/B\)</span>。这正是
-<code>dlogits = probs - one_hot(target)</code> 后再 <code>/B</code>
-的来源。</p>
-<h2 id="矩阵乘法与-shape-对账">3. 矩阵乘法与 shape 对账</h2>
-<p>对 <span class="math inline">\(Z=XW\)</span>：</p>
-<p><span class="math display">\[
-dX=dZ\,W^T,
-\qquad
-dW=X^T\,dZ.
-\]</span></p>
-<p>与其只背公式，同时检查：</p>
-<pre class="text"><code>X:    (M, K)
-W:    (K, N)
-dZ:   (M, N)
-dX:   (M, N) @ (N, K) -&gt; (M, K)
-dW:   (K, M) @ (M, N) -&gt; (K, N)</code></pre>
-<p>矩阵规则把每个输出元素与所有相关输入元素的贡献一次性求和。</p>
-<h2 id="broadcast-addition-与-mean">4. broadcast addition 与 mean</h2>
-<p>若 <code>Z = X + b</code>，<code>X</code> 为
-<code>(B,H)</code>，<code>b</code> 为 <code>(H,)</code>，forward 把同一
-<code>b[h]</code> 用在 B 个样本上，因此：</p>
-<p><span class="math display">\[
-dX=dZ,
-\qquad
-db=\sum_{\text{batch}}dZ.
-\]</span></p>
-<p>backward 求和是在收回广播制造的多个使用路径。</p>
-<p>对 <code>m = mean(x)</code>，每个 <span
-class="math inline">\(x_i\)</span> 都以系数 <span
-class="math inline">\(1/N\)</span> 影响 <span
-class="math inline">\(m\)</span>：</p>
-<p><span class="math display">\[
-\frac{\partial m}{\partial x_i}=\frac1N,
-\qquad
-dx_i=\frac{dm}{N}.
-\]</span></p>
-<p>这解释了 BN 中 mean 分支为什么不是简单复制上游梯度。</p>
-<h2 id="tanh-为什么复用-forward-输出">5. tanh 为什么复用 forward
-输出</h2>
-<p>若 <span class="math inline">\(h=\tanh(x)\)</span>：</p>
-<p><span class="math display">\[
-\frac{dh}{dx}=1-h^2,
-\qquad
-dx=dh\,(1-h^2).
-\]</span></p>
-<p>直接复用缓存中的 <code>h</code>，保证反向使用的正是本次 forward
-的激活值。</p>
-<h2 id="reshape-与-embedding">6. reshape 与 embedding</h2>
-<p>reshape 没有改变数值，只改变下标映射，所以 backward 用逆 reshape 恢复
-<code>(B,T,E)</code>。</p>
-<p>embedding 中，一行 <span class="math inline">\(C_i\)</span>
-可被多个位置选中：</p>
-<p><span class="math display">\[
-dC_i=\sum_{(b,t):X_{b,t}=i}demb_{b,t}.
-\]</span></p>
-<p>这和直方图累加相似：每个出现位置都向同一行加一份贡献。<code>index_add_</code>
-表达的正是这个求和。</p>
-<h2 id="batchnorm-的多路径为什么必须分开算">7. BatchNorm
-的多路径为什么必须分开算</h2>
-<p><code>bndiff</code> 的两条路径是：</p>
-<pre class="text"><code>bndiff -&gt; bnraw -&gt; loss
-bndiff -&gt; bndiff2 -&gt; bnvar -&gt; bnvar_inv -&gt; bnraw -&gt; loss</code></pre>
-<p>因此：</p>
-<pre class="text"><code>dbndiff = dbndiff_direct + dbndiff_through_variance</code></pre>
-<p><code>hprebn</code> 也同时通过 <code>bndiff</code> 和
-<code>bnmean</code> 影响 loss。完整手写时，逐个 primitive
-使用前面的链式、广播和 mean 规则即可；所谓“BN
-梯度公式”只是这些局部贡献合并后的结果。</p>
-<h2 id="自测">自测</h2>
-<ol type="1">
-<li>哪些操作需要 backward reduction？它们为什么对应 forward
-的广播或平均？</li>
-<li>本图哪些张量有超过一条 outgoing path？</li>
-<li>为什么 embedding backward 像直方图累加？</li>
-<li>为什么第一个 mismatch 比最大的 mismatch 更有定位价值？</li>
-<li>forward cache
-至少要保存哪些值，才能避免重算或读到被修改的张量？</li>
-</ol>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="btn" id="outlineToggle" aria-expanded="false" aria-controls="outlineDrawer">目录</button>
+      <span class="brand-title">手写反向传播：把 Autograd 拆成透明零件</span>
+      <span class="brand-meta">02 · Makemore 从零构建语言模型 · Lecture 05</span>
+    </div>
+    <div class="topbar-right">
+      <span class="counter deck-only" id="topCounter">1 / 19</span>
+      <button type="button" class="btn btn-primary" id="modeToggle">切换为讲义滚动模式</button>
+    </div>
+  </header>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="outline-drawer" id="outlineDrawer" aria-label="Slide outline">
+    <div class="outline-header">
+      <span>讲义目录（19 页）</span>
+      <button type="button" class="btn" id="outlineClose">关闭</button>
+    </div>
+    <nav class="outline-list" id="outlineList">
+      <button type="button" class="outline-item is-active" data-slide="0"><span class="outline-num">01</span><span class="outline-text">手写反向传播：把 Autograd 拆成透明零件</span></button><button type="button" class="outline-item" data-slide="1"><span class="outline-num">02</span><span class="outline-text">今天要解决的核心问题</span></button><button type="button" class="outline-item" data-slide="2"><span class="outline-num">03</span><span class="outline-text">为什么不能只靠 Autograd？</span></button><button type="button" class="outline-item" data-slide="3"><span class="outline-num">04</span><span class="outline-text">全景图：今天要拆解的计算图</span></button><button type="button" class="outline-item" data-slide="4"><span class="outline-num">05</span><span class="outline-text">黄金形状法则：最强的防错铁律</span></button><button type="button" class="outline-item" data-slide="5"><span class="outline-num">06</span><span class="outline-text">反向第 1 站（上）：改一下 logits，loss 怎么变？</span></button><button type="button" class="outline-item" data-slide="6"><span class="outline-num">07</span><span class="outline-text">反向第 1 站（下）：CrossEntropy + Softmax 的 3 行公式</span></button><button type="button" class="outline-item" data-slide="7"><span class="outline-num">08</span><span class="outline-text">反向第 2 站：线性层——用形状拼积木，不用死背公式</span></button><button type="button" class="outline-item" data-slide="8"><span class="outline-num">09</span><span class="outline-text">反向第 3 站：激活函数 tanh——死神经元的数学真相</span></button><button type="button" class="outline-item" data-slide="9"><span class="outline-num">10</span><span class="outline-text">反向第 4 站（序）：BatchNorm 仿射层与 keepdim=True</span></button><button type="button" class="outline-item" data-slide="10"><span class="outline-num">11</span><span class="outline-text">反向第 4 站（上）：BatchNorm 的双分支汇聚直觉</span></button><button type="button" class="outline-item" data-slide="11"><span class="outline-num">12</span><span class="outline-text">反向第 4 站（中）：倒推前半段——从 bnraw 汇聚到 dbndiff</span></button><button type="button" class="outline-item" data-slide="12"><span class="outline-num">13</span><span class="outline-text">反向第 4 站（下）：倒推后半段——从 bndiff 汇聚到 dhprebn</span></button><button type="button" class="outline-item" data-slide="13"><span class="outline-num">14</span><span class="outline-text">反向第 5 站：隐藏层 Linear、Reshape 与一个绝妙彩蛋</span></button><button type="button" class="outline-item" data-slide="14"><span class="outline-num">15</span><span class="outline-text">反向第 6 站（上）：Embedding 查表的重复索引陷阱</span></button><button type="button" class="outline-item" data-slide="15"><span class="outline-num">16</span><span class="outline-text">反向第 6 站（下）：用 indexadd 安全累加词向量梯度</span></button><button type="button" class="outline-item" data-slide="16"><span class="outline-num">17</span><span class="outline-text">终极验收：为什么核对梯度必须用 float64？</span></button><button type="button" class="outline-item" data-slide="17"><span class="outline-num">18</span><span class="outline-text">工程避坑：手写反向传播最容易踩的 3 个坑</span></button><button type="button" class="outline-item" data-slide="18"><span class="outline-num">19</span><span class="outline-text">本课核心收获、下课预告与 Lab 05 导览</span></button>
+    </nav>
+  </aside>
+
+  <main class="stage">
+    <div class="slides-container" id="slidesContainer">
+      <section class="slide slide-cover is-active" id="slide-1" data-index="0"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>1 / 19</span></div><div class="slide-body"><div class="cover-content"><div class="cover-eyebrow">02 · Makemore 从零构建语言模型 · Lecture 05</div><h1 class="cover-title">手写反向传播：把 Autograd 拆成透明零件</h1><p class="cover-subtitle">不调 loss.backward()，沿着计算图倒推每一个梯度</p><div class="cover-meta"><span class="cover-pill">共 19 页讲义</span><span class="cover-pill">支持 幻灯片模式 / 讲义滚动模式 切换</span></div></div></div></div></section><section class="slide" id="slide-2" data-index="1"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>2 / 19</span></div><div class="slide-body"><h1>今天要解决的核心问题</h1>
+<p>在前四讲里，只要写下一行 <code>loss.backward()</code>，PyTorch 就会像魔法一样帮我们算出所有参数的梯度。</p>
+<p>这节课我们要把这层“魔法黑盒”彻底撬开：</p>
+<blockquote class="callout"><p><strong>完全不调用 <code>loss.backward()</code>，纯手工沿着计算图一步步倒推，能不能算出和 PyTorch 一模一样（精确到 10⁻¹⁶）的梯度？</strong></p></blockquote>
+<p>今天分四幕走完：</p>
+<ol><li><strong>建立直觉</strong>：为什么不能只靠黑盒 Autograd？掌握万能的「黄金形状法则」。</li><li><strong>输出层倒推</strong>：CrossEntropy + Softmax、线性层、Tanh 逐个击破。</li><li><strong>闯过深水区</strong>：拆解 BatchNorm 的双分支汇聚，以及 Embedding 的重复索引累加。</li><li><strong>双精度验收</strong>：用 <code>float64</code> 与 PyTorch Autograd 逐项对齐到机器精度。</li></ol></div></div></section><section class="slide" id="slide-3" data-index="2"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>3 / 19</span></div><div class="slide-body"><h1>为什么不能只靠 Autograd？</h1>
+<p>Andrej Karpathy 有一句名言：<strong>「反向传播是一个漏水的抽象（Leaky Abstraction）。」</strong></p>
+<p>平时顺风顺水时，把 <code>loss.backward()</code> 当黑盒完全没问题；可一旦训练出故障，黑盒就会漏水：</p>
+<ul><li><strong>Loss 突然变成 <code>NaN</code></strong>：是 <code>log(0)</code>、方差开方除以零，还是某一步梯度直接炸飞了？</li><li><strong>某一层死活学不动</strong>：是不是 <code>tanh</code> 饱和后局部导数趋近于 <code>0</code>，把上游梯度彻底掐断了？</li><li><strong>手改网络或自定义算子</strong>：代码没报错、形状也对得上，但梯度悄悄少算了一条支路，模型怎么调都不收敛。</li></ul>
+<figure class="diagram-box"><pre class="diagram-pre"><code>只会调 loss.backward()  ──►  出了 bug 只能盲目换学习率、换种子
+看懂每一步梯度怎么流    ──►  一眼定位“哪一层把梯度弄没了 / 弄炸了”</code></pre></figure>
+<blockquote class="callout"><p><strong>本课目标不是取代 PyTorch，而是亲眼看清 Autograd 在幕后到底做了哪些记账工作。</strong></p></blockquote></div></div></section><section class="slide" id="slide-4" data-index="3"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>4 / 19</span></div><div class="slide-body"><h1>全景图：今天要拆解的计算图</h1>
+<p>我们要对一个完整的微型网络（<code>B</code> 批大小、<code>T</code> 上下文长、<code>E</code> 词向量维、<code>H</code> 隐藏宽、<code>V</code> 词表大小）做全图手写反向传播：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>inputs (B, T)
+  │
+  ▼  查表 C[inputs]
+emb (B, T, E) ──► reshape ──► embcat (B, T*E)
+                                  │
+                                  ▼  @ W1 + b1
+                              hprebn (B, H)
+                                  │
+                                  ▼  BatchNorm（故意拆成 7 个基础步骤）
+                              hpreact (B, H)
+                                  │
+                                  ▼  tanh
+                                 h (B, H)
+                                  │
+                                  ▼  @ W2 + b2
+                              logits (B, V)
+                                  │
+                                  ▼  log_softmax + NLL mean
+                                loss ()   ◀── 反向传播从这里出发！</code></pre></figure>
+<p>一共 <strong>7 个可训练参数</strong>：<code>C (V, E)</code>、<code>W1 (T*E, H)</code>、<code>b1 (H,)</code>、<code>bngain (1, H)</code>、<code>bnbias (1, H)</code>、<code>W2 (H, V)</code>、<code>b2 (V,)</code>。</p></div></div></section><section class="slide" id="slide-5" data-index="4"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>5 / 19</span></div><div class="slide-body"><h1>黄金形状法则：最强的防错铁律</h1>
+<p>在动手推第一条公式之前，先刻在脑子里一条永远成立的铁律：</p>
+<blockquote class="callout"><p><strong>对于任意张量 <code>X</code>，它的梯度 <code>dX</code>（即 <code>∂loss / ∂X</code>）必须与 <code>X</code> 拥有完全相同的形状！</strong></p></blockquote>
+<p>原因极其朴素：<code>dX</code> 的每一个格子，都在回答同一个问题——<strong>“如果 <code>X</code> 对应位置的数字增加一点点 <code>ε</code>，最终的标量 <code>loss</code> 会变化多少？”</strong> 一一对应，形状自然丝毫不差。</p>
+<p>由这条铁律，立刻推出反向传播里最常用的 <strong>广播与求和对偶律</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>前向传播（Forward）：把小形状复制/广播成大形状    (1, H) ──broadcast──► (B, H)
+反向传播（Backward）：把大形状沿广播轴求和收回去   (B, H) ──sum(dim=0)──► (1, H)</code></pre></figure>
+<ul><li><strong>生活直觉</strong>：前向时一个偏置 <code>b[j]</code> 被批量里全部 <code>B</code> 个样本共用；反向时，这 <code>B</code> 个样本对 <code>b[j]</code> 提出的修改意见必须<strong>全部加起来</strong>，才是 <code>b[j]</code> 收到的总梯度。</li></ul></div></div></section><section class="slide" id="slide-6" data-index="5"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>6 / 19</span></div><div class="slide-body"><h1>反向第 1 站（上）：改一下 <code>logits</code>，<code>loss</code> 怎么变？</h1>
+<p>先别急着背公式，拿一个具体的小例子感受一下！</p>
+<p>假设 <code>B = 1</code>，词表只有 3 个字符，模型算出的预测概率是 <code>p = [0.20, 0.70, 0.10]</code>，而正确答案是 <strong>索引 1</strong>。</p>
+<p>现在分别轻轻往上拨动某一个 <code>logit</code> 一点点，看看 <code>loss = -ln(p₁)</code> 会怎么动：</p>
+<ul><li><strong>拨高错误选项 <code>logit₀</code>（概率 <code>0.20</code>）</strong>：</li><li>Softmax 分母 <code>∑ exp(logits)</code> 变大，把正确答案的概率 <code>p₁</code> 挤小了，<code>loss</code> 随之<strong>变大</strong>！</li><li>而且这个错误选项原本占比越大（<code>0.20</code> vs <code>0.10</code>），挤占效应越强——梯度恰好是 <strong><code>+0.20</code></strong> 和 <strong><code>+0.10</code></strong>。</li><li><strong>拨高正确选项 <code>logit₁</code>（概率 <code>0.70</code>）</strong>：</li><li>分子直接变大让 <code>loss</code> 猛降（贡献 <strong><code>-1.00</code></strong>）；但分母也跟着略微变大产生一点反作用（贡献 <strong><code>+0.70</code></strong>）。</li><li>两股力量抵消后，净梯度正好是 <strong><code>0.70 - 1.00 = -0.30</code></strong>！</li></ul>
+<blockquote class="callout"><p>你看，完全不用死记硬背，SoftMax 里的“分母竞争效应”已经把梯度公式明明白白讲出来了！</p></blockquote></div></div></section><section class="slide" id="slide-7" data-index="6"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>7 / 19</span></div><div class="slide-body"><h1>反向第 1 站（下）：CrossEntropy + Softmax 的 3 行公式</h1>
+<p>把刚才的直觉写成公式，并补上批量平均的 <code>1 / B</code>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>∂loss / ∂logits[i, k]  =  ( p[i, k] - 1[k == y_i] ) / B</code></pre></figure>
+<p>再回头看刚才 <code>B = 1</code> 的 3 分类例子，感受一下它的对称之美：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">字符索引</th><th style="text-align:center">预测概率 <code>p</code></th><th style="text-align:center">真实标签 <code>one_hot</code></th><th style="text-align:center">梯度 <code>dlogits = p - one_hot</code></th><th style="text-align:left">梯度下降时的效果</th></tr></thead><tbody><tr><td style="text-align:center"><code>0</code>（错）</td><td style="text-align:center"><code>0.20</code></td><td style="text-align:center"><code>0</code></td><td style="text-align:center"><code>+0.20</code></td><td style="text-align:left">减去正梯度 → <strong>压低打分</strong></td></tr><tr><td style="text-align:center"><strong><code>1</code>（对）</strong></td><td style="text-align:center"><strong><code>0.70</code></strong></td><td style="text-align:center"><strong><code>1</code></strong></td><td style="text-align:center"><strong><code>-0.30</code></strong></td><td style="text-align:left">减去负梯度 → <strong>抬高打分</strong></td></tr><tr><td style="text-align:center"><code>2</code>（错）</td><td style="text-align:center"><code>0.10</code></td><td style="text-align:center"><code>0</code></td><td style="text-align:center"><code>+0.10</code></td><td style="text-align:left">减去正梯度 → <strong>压低打分</strong></td></tr></tbody></table></div>
+<ul><li>每一行梯度之和精确等于 <code>0</code>（<code>+0.20 - 0.30 + 0.10 = 0</code>）：<strong>抬高正确答案的力，刚好等于压低所有错误答案的合力！</strong></li><li>翻译成 PyTorch 代码只需要 3 行：</li></ul>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dlogits = torch.softmax(logits, dim=1)
+dlogits[torch.arange(batch_size), targets] -= 1.0
+dlogits /= batch_size</code></pre></div></div></div></section><section class="slide" id="slide-8" data-index="7"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>8 / 19</span></div><div class="slide-body"><h1>反向第 2 站：线性层——用形状拼积木，不用死背公式</h1>
+<p>拿到 <code>dlogits (B, V)</code> 后，往回退一步就是输出线性层：<code>logits = h @ W2 + b2</code>。</p>
+<p>先回忆最简单的标量情形 <code>y = x × w + b</code>：</p>
+<ul><li><code>dx = dy × w</code>，<code>dw = x × dy</code>，<code>db = dy</code>。</li></ul>
+<p>到了矩阵情形，<strong>千万不要死背谁在前、谁转置</strong>——直接拿「黄金形状法则」拼积木，只有唯一一种合法拼法：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">要算谁？</th><th style="text-align:center">目标形状</th><th style="text-align:left">手里有的材料</th><th style="text-align:left">唯一能拼出目标形状的写法</th></tr></thead><tbody><tr><td style="text-align:center"><code>dh</code></td><td style="text-align:center"><code>(B, H)</code></td><td style="text-align:left"><code>dlogits (B, V)</code>、<code>W2 (H, V)</code></td><td style="text-align:left"><code>dlogits @ W2.T</code> → <code>(B, V) @ (V, H)</code></td></tr><tr><td style="text-align:center"><code>dW2</code></td><td style="text-align:center"><code>(H, V)</code></td><td style="text-align:left"><code>h (B, H)</code>、<code>dlogits (B, V)</code></td><td style="text-align:left"><code>h.T @ dlogits</code> → <code>(H, B) @ (B, V)</code></td></tr><tr><td style="text-align:center"><code>db2</code></td><td style="text-align:center"><code>(V,)</code></td><td style="text-align:left"><code>dlogits (B, V)</code></td><td style="text-align:left"><code>dlogits.sum(dim=0)</code> → 沿 <code>B</code> 维求和</td></tr></tbody></table></div>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dh  = dlogits @ W2.T       # (B, H)
+dW2 = h.T @ dlogits        # (H, V)
+db2 = dlogits.sum(dim=0)   # (V,)</code></pre></div>
+<blockquote class="callout"><p>只要记住标量乘法规律 + 目标形状对齐，任何线性层的反向 3 秒就能写对！</p></blockquote></div></div></section><section class="slide" id="slide-9" data-index="8"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>9 / 19</span></div><div class="slide-body"><h1>反向第 3 站：激活函数 <code>tanh</code>——死神经元的数学真相</h1>
+<p>再往回退一步是 <code>h = torch.tanh(hpreact)</code>。</p>
+<p><code>tanh</code> 是<strong>逐元素（elementwise）</strong>操作：第 <code>(i, j)</code> 个输出只受第 <code>(i, j)</code> 个输入影响。由微积分可知：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>d(tanh(x)) / dx  =  1 - tanh(x)²  =  1 - h²</code></pre></figure>
+<p>乘上上游传来的梯度 <code>dh</code>，只要一行代码：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dhpreact = (1.0 - h**2) * dh   # (B, H)</code></pre></div>
+<p>还记得 Lecture 03 里看到的 <strong>“死神经元（Dead Neuron）”</strong> 吗？这行代码就是根本原因：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">激活前 <code>hpreact</code></th><th style="text-align:center">激活后 <code>h = tanh(hpreact)</code></th><th style="text-align:center">局部导数 <code>1 - h²</code></th><th style="text-align:left">上游梯度 <code>dh</code> 的命运</th></tr></thead><tbody><tr><td style="text-align:center"><code>0.0</code></td><td style="text-align:center"><code>0.000</code></td><td style="text-align:center"><strong><code>1.000</code></strong></td><td style="text-align:left">原封不动通过</td></tr><tr><td style="text-align:center"><code>1.0</code></td><td style="text-align:center"><code>0.762</code></td><td style="text-align:center"><code>0.420</code></td><td style="text-align:left">衰减一半</td></tr><tr><td style="text-align:center"><code>3.0</code></td><td style="text-align:center"><code>0.995</code></td><td style="text-align:center"><code>0.010</code></td><td style="text-align:left">几乎被捏扁</td></tr><tr><td style="text-align:center"><strong><code>5.0</code></strong></td><td style="text-align:center"><strong><code>0.9999</code></strong></td><td style="text-align:center"><strong><code>0.0002</code></strong></td><td style="text-align:left"><strong>直接归零，梯度彻底断流！</strong></td></tr></tbody></table></div></div></div></section><section class="slide" id="slide-10" data-index="9"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>10 / 19</span></div><div class="slide-body"><h1>反向第 4 站（序）：BatchNorm 仿射层与 <code>keepdim=True</code></h1>
+<p>穿过 <code>tanh</code> 后，我们进入 BatchNorm 的最后一步——可学习的缩放与平移：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">hpreact = bngain * bnraw + bnbias
+# 形状: (B, H) = (1, H) * (B, H) + (1, H)</code></pre></div>
+<p>这里的 <code>bngain</code> 和 <code>bnbias</code> 形状都是 <code>(1, H)</code>，在前向时沿着 batch 维（<code>dim=0</code>）广播成了 <code>(B, H)</code>。</p>
+<p>套用「广播与求和对偶律」，立刻写出三个梯度：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dbngain = (bnraw * dhpreact).sum(dim=0, keepdim=True)   # (1, H)
+dbnbias = dhpreact.sum(dim=0, keepdim=True)             # (1, H)
+dbnraw  = bngain * dhpreact                             # (B, H)</code></pre></div>
+<ul><li><strong>为什么一定要写 <code>keepdim=True</code>？</strong></li><li>不写 <code>keepdim=True</code>，<code>dbngain</code> 会变成 1D 形状 <code>(H,)</code>，违背「黄金形状法则」；</li><li>保持 <code>(1, H)</code>，既与 <code>bngain</code> 严格同形，又能安全参与后续任何广播运算。</li></ul></div></div></section><section class="slide" id="slide-11" data-index="10"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>11 / 19</span></div><div class="slide-body"><h1>反向第 4 站（上）：BatchNorm 的双分支汇聚直觉</h1>
+<p>接下来是整堂课最精彩的一关。先做一个 1 秒钟的中学热身题：</p>
+<blockquote class="callout"><p>已知 <code>y = x + x²</code>，求 <code>dy / dx</code>？ 答：<code>x</code> 走了两条路（一条直接加进 <code>y</code>，一条先平方再加进 <code>y</code>），所以 <strong><code>dy / dx = 1 + 2x</code></strong>——<strong>前向分叉，反向相加！</strong></p></blockquote>
+<p>现在把 BatchNorm 的归一化前向图画出来，你会一眼看到<strong>两个分叉点（Fan-out）</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>               ┌────────────────────(路径 1: 直接减)────────────────────┐
+               │                                                        ▼
+hprebn (B, H) ─┼─► bnmean = mean(hprebn) ─► (-1) ─► bndiff (B, H) ─(路径 A: 直接乘)─► bnraw (B, H)
+               │                                       │                               ▲
+               │                                       └─(路径 B: 平方→方差→开方倒数)──┘
+               │                                           bndiff² → bnvar → bnvar_inv</code></pre></figure>
+<ul><li><strong>分叉点 ① <code>bndiff</code></strong>：一边直接乘进 <code>bnraw</code>（路径 A），一边绕道方差 <code>bnvar</code> 再乘进 <code>bnraw</code>（路径 B）；</li><li><strong>分叉点 ② <code>hprebn</code></strong>：一边直接减进 <code>bndiff</code>（路径 1），一边绕道均值 <code>bnmean</code> 再减进 <code>bndiff</code>（路径 2）。</li></ul>
+<blockquote class="callout"><p>牢记热身题的结论：<strong>反向回到每一个分叉点时，必须把两条支路传回的梯度相加！</strong></p></blockquote></div></div></section><section class="slide" id="slide-12" data-index="11"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>12 / 19</span></div><div class="slide-body"><h1>反向第 4 站（中）：倒推前半段——从 <code>bnraw</code> 汇聚到 <code>dbndiff</code></h1>
+<p>先沿 <code>bnraw = bndiff * bnvar_inv</code> 往回走，拆开路径 A 和路径 B：</p>
+<p><strong>① 路径 A（直接乘）与分母倒数分支入口</strong>：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dbndiff_path_a = bnvar_inv * dbnraw                          # (B, H)
+dbnvar_inv     = (bndiff * dbnraw).sum(dim=0, keepdim=True)  # (1, H) 广播求和</code></pre></div>
+<p><strong>② 沿路径 B 一步步倒推回 <code>bndiff</code></strong>：</p>
+<ul><li><code>bnvar_inv = (bnvar + eps) ** -0.5</code> → 幂函数求导 <code>(x^-0.5)&#x27; = -0.5 · x^-1.5</code>；</li><li><code>bnvar = bndiff2.mean(dim=0, keepdim=True)</code> → <strong>均值反向</strong>：每个样本贡献 <code>1/B</code>，上游梯度就均分 <code>1/B</code> 给每个样本；</li><li><code>bndiff2 = bndiff ** 2</code> → 平方求导为 <code>2 * bndiff</code>。</li></ul>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dbnvar         = (-0.5 * (bnvar + eps) ** -1.5) * dbnvar_inv        # (1, H)
+dbndiff2       = (1.0 / batch_size) * torch.ones_like(bndiff2) * dbnvar  # (B, H)
+dbndiff_path_b = (2.0 * bndiff) * dbndiff2                          # (B, H)</code></pre></div>
+<p><strong>③ 两条支路在 <code>bndiff</code> 汇聚相加</strong>：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dbndiff = dbndiff_path_a + dbndiff_path_b                    # (B, H)</code></pre></div></div></div></section><section class="slide" id="slide-13" data-index="12"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>13 / 19</span></div><div class="slide-body"><h1>反向第 4 站（下）：倒推后半段——从 <code>bndiff</code> 汇聚到 <code>dhprebn</code></h1>
+<p>拿到 <code>dbndiff (B, H)</code> 后，继续往回穿过 <code>bndiff = hprebn - bnmean</code> 和 <code>bnmean = hprebn.mean(dim=0, keepdim=True)</code>：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python"># 路径 1：hprebn 直接作为被减数进入 bndiff
+dhprebn_path_a = dbndiff                                              # (B, H)
+
+# 路径 2：hprebn 先求均值 bnmean，再带负号减去
+dbnmean        = (-dbndiff).sum(dim=0, keepdim=True)                  # (1, H)
+dhprebn_path_b = (1.0 / batch_size) * torch.ones_like(hprebn) * dbnmean
+
+# 两条支路在 hprebn 汇聚相加！
+dhprebn = dhprebn_path_a + dhprebn_path_b                             # (B, H)</code></pre></div>
+<p><strong>常见大坑：总体方差 <code>1/B</code> vs 无偏方差 <code>1/(B-1)</code></strong></p>
+<ul><li><code>forward_loss</code> 里算方差用的是 <code>bndiff2.mean(dim=0)</code>（分母为 <code>B</code>），所以反向必须是 <code>1.0 / batch_size</code>；</li><li>如果前向用 <code>B - 1</code>（Bessel 修正），反向却写了 <code>1.0 / B</code>，手写梯度和 Autograd 的误差会立刻从 <code>10⁻¹⁷</code> 暴涨到 <strong><code>10⁻²</code></strong>！</li></ul></div></div></section><section class="slide" id="slide-14" data-index="13"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>14 / 19</span></div><div class="slide-body"><h1>反向第 5 站：隐藏层 Linear、Reshape 与一个绝妙彩蛋</h1>
+<p>穿过 BatchNorm 拿到 <code>dhprebn (B, H)</code>，接下来两步瞬间畅通：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python"># 1) 隐藏层线性变换 hprebn = embcat @ W1 + b1（套用第 2 站的形状拼图）
+dembcat = dhprebn @ W1.T              # (B, T*E)
+dW1     = embcat.T @ dhprebn          # (T*E, H)
+db1     = dhprebn.sum(dim=0)          # (H,)
+
+# 2) Reshape 反向：前向把 (B, T, E) 拍平成 (B, T*E)，反向原样捏回 (B, T, E)
+demb    = dembcat.reshape(emb.shape)  # (B, T, E)</code></pre></div>
+<h3>彩蛋：运行 Demo 时，你会发现 <code>db1</code> 几乎精确等于 <code>0</code>（约 <code>10⁻¹⁸</code>）！</h3>
+<p>这不是 bug，而是数学的必然：</p>
+<ul><li><code>hprebn = embcat @ W1 + b1</code> 紧接着就做了去均值 <code>hprebn - mean(hprebn)</code>；</li><li>无论你把 <code>b1</code> 调大多少，均值也会跟着增大一模一样的数，相减之后<strong>完全抵消</strong>；</li><li>数学上 <code>∂loss / ∂b1 ≡ 0</code>——这就是 Lecture 04 和 Lecture 06 里，<strong>BatchNorm 前面的 <code>nn.Linear</code> 都要设 <code>bias=False</code></strong> 的铁证！</li></ul></div></div></section><section class="slide" id="slide-15" data-index="14"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>15 / 19</span></div><div class="slide-body"><h1>反向第 6 站（上）：Embedding 查表的重复索引陷阱</h1>
+<p>最后一站：把 <code>demb (B, T, E)</code> 送回词向量表 <code>C (V, E)</code>。</p>
+<p>假设一个极小的 batch：<code>inputs = [[0, 1], [0, 2]]</code>。仔细看——<strong>字符 <code>0</code> 在同一个 batch 里出现了 2 次！</strong></p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>inputs:   [ 0 , 1 ]          [ 0 , 2 ]
+            │   │              │   │
+            ▼   ▼              ▼   ▼
+dC[0] ◀──── + ──────────────── +         ◀── 同一个词向量被查了 2 次！
+dC[1] ◀──────── +
+dC[2] ◀─────────────────────────── +</code></pre></figure>
+<p><strong>新手最容易写出的致命 Bug</strong>：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python"># ❌ 严重错误！当 inputs 里有重复索引时，后面的写入会直接把前面的梯度覆盖掉！
+dC = torch.zeros_like(C)
+dC[inputs] = demb</code></pre></div>
+<p>想一想刚才的“分叉法则”：<code>C[0]</code> 在前向被读取了两次，相当于分叉出了两条路径通向 <code>loss</code>——<strong>它的梯度必须相加，绝不能覆盖！</strong></p></div></div></section><section class="slide" id="slide-16" data-index="15"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>16 / 19</span></div><div class="slide-body"><h1>反向第 6 站（下）：用 <code>index_add_</code> 安全累加词向量梯度</h1>
+<p>怎样用纯张量操作（不写慢吞吞的双重 Python <code>for</code> 循环）把重复索引的梯度安全累加起来？</p>
+<p>PyTorch 提供了专门的累加算子 <strong><code>index_add_</code></strong>（把索引拍平为一维，把对应的梯度行逐个加进 <code>dC</code>）：</p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python">dC = torch.zeros_like(C)                                            # (V, E)
+dC.index_add_(0, inputs.reshape(-1), demb.reshape(-1, C.shape[1]))</code></pre></div>
+<p>拆解它的 3 个参数，一目了然：</p>
+<ul><li><code>0</code>：沿着 <code>dC</code> 的第 <code>0</code> 维（词表行号）累加；</li><li><code>inputs.reshape(-1)</code>：把 <code>(B, T)</code> 展平成 <code>(B*T,)</code> 的门牌号列表；</li><li><code>demb.reshape(-1, C.shape[1])</code>：把 <code>(B, T, E)</code> 展平成 <code>(B*T, E)</code>，与门牌号一一对应。</li></ul>
+<blockquote class="callout"><p>如果 token <code>0</code> 出现 5 次，它对应的 5 行梯度会被原原本本<strong>全部加进 <code>dC[0]</code></strong>；没出现的字符行则保持 <code>0</code>。</p></blockquote></div></div></section><section class="slide" id="slide-17" data-index="16"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>17 / 19</span></div><div class="slide-body"><h1>终极验收：为什么核对梯度必须用 <code>float64</code>？</h1>
+<p>平时训练模型都用 <code>float32</code>，为什么 <code>lab05_backprop.py</code> 初始化参数时专门用了 <strong><code>dtype = torch.float64</code></strong>？</p>
+<ul><li><code>float32</code> 只有约 7 位有效数字，浮点加减顺序不同就会产生 <code>~10⁻⁶</code> 级别的舍入误差，容易把 <code>1/B</code> 写错、<code>eps</code> 漏掉这类小 bug 掩盖过去；</li><li><code>float64</code> 有约 <strong>16 位有效数字</strong>——只要你的推导完全正确，手写梯度与 PyTorch Autograd 的最大绝对误差会直接掉到 <strong><code>~10⁻¹⁷</code> ~ <code>10⁻¹⁸</code></strong>！</li></ul>
+<p>以下是运行 <code>lab05_backprop.py</code> 的真实对齐结果（<code>B=32, T=3, E=10, H=64, V=27</code>）：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">张量名称</th><th style="text-align:center">形状</th><th style="text-align:center"><code>allclose</code></th><th style="text-align:center">最大绝对误差 <code>max_abs_err</code></th></tr></thead><tbody><tr><td style="text-align:left"><code>logits</code> / <code>h</code></td><td style="text-align:center"><code>(32, 27)</code> / <code>(32, 64)</code></td><td style="text-align:center"><code>True</code></td><td style="text-align:center"><code>3.469e-18</code> / <code>2.168e-18</code></td></tr><tr><td style="text-align:left"><code>hpreact</code> / <code>hprebn</code></td><td style="text-align:center"><code>(32, 64)</code> / <code>(32, 64)</code></td><td style="text-align:center"><code>True</code></td><td style="text-align:center"><code>1.735e-18</code> / <code>1.301e-18</code></td></tr><tr><td style="text-align:left"><code>C</code> / <code>W1</code></td><td style="text-align:center"><code>(27, 10)</code> / <code>(30, 64)</code></td><td style="text-align:center"><code>True</code></td><td style="text-align:center"><code>6.072e-18</code> / <code>7.806e-18</code></td></tr><tr><td style="text-align:left"><code>bngain</code> / <code>bnbias</code></td><td style="text-align:center"><code>(1, 64)</code> / <code>(1, 64)</code></td><td style="text-align:center"><code>True</code></td><td style="text-align:center"><code>3.469e-18</code> / <code>5.204e-18</code></td></tr><tr><td style="text-align:left"><code>W2</code> / <code>b2</code></td><td style="text-align:center"><code>(64, 27)</code> / <code>(27,)</code></td><td style="text-align:center"><code>True</code></td><td style="text-align:center"><code>1.388e-17</code> / <code>6.939e-18</code></td></tr></tbody></table></div></div></div></section><section class="slide" id="slide-18" data-index="17"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>18 / 19</span></div><div class="slide-body"><h1>工程避坑：手写反向传播最容易踩的 3 个坑</h1>
+<p>概念全部打通后，把实现 <code>manual_backward</code> 时最容易翻车的 3 个细节单拎出来避雷：</p>
+<p><strong>坑 1：忘了包 <code>with torch.no_grad():</code></strong></p>
+<ul><li>反向传播代码里会用到 <code>W2</code>、<code>bngain</code> 这些开启了 <code>requires_grad=True</code> 的参数；不套 <code>torch.no_grad()</code>，PyTorch 会悄悄给你的反向计算再建一张二阶计算图，白占内存且返回的梯度不是 detached 状态。</li></ul>
+<p><strong>坑 2：对 <code>(1, H)</code> 参数求和时漏写 <code>keepdim=True</code></strong></p>
+<ul><li><code>dbngain = (bnraw * dhpreact).sum(dim=0)</code> 会得到 <code>(H,)</code> 而非 <code>(1, H)</code>，和 <code>bngain</code> 形状不符，后续校验或广播直接翻车。</li></ul>
+<p><strong>坑 3：用 <code>dC[inputs] = demb</code> 代替 <code>index_add_</code></strong></p>
+<ul><li>只要同一个 batch 里有任何重复字符（在 27 字母的词表里几乎 100% 发生），覆盖赋值就会静默丢梯度。</li></ul></div></div></section><section class="slide" id="slide-19" data-index="18"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>19 / 19</span></div><div class="slide-body"><h1>本课核心收获、下课预告与 Lab 05 导览</h1>
+<p><strong>本课 4 条带走的核心直觉</strong>：</p>
+<ol><li><strong>黄金形状法则</strong>：<code>dX.shape == X.shape</code> 是最强自检工具，线性层转置和广播求和全靠它秒推。</li><li><strong>三条万能记账律</strong>：<strong>前向广播 → 反向 <code>sum(..., keepdim=True)</code></strong>；<strong>前向分叉 → 反向 <code>+</code> 汇聚</strong>；<strong>前向查表 → 反向 <code>index_add_</code> 累加</strong>。</li><li><strong>CE + Softmax 合并梯度 <code>(p - one_hot) / B</code></strong>：压低错的、抬高对的，每行合力精确归零。</li><li><strong>用 <code>float64</code> 验收梯度</strong>：真正正确的手写反向应该和 Autograd 对齐到 <code>~10⁻¹⁷</code>，而非勉强糊弄过 <code>10⁻³</code>。</li></ol>
+<blockquote class="callout"><p><strong>下课预告（Lecture 06 · WaveNet 层次化上下文模型）</strong>： 现在我们已经彻底掌握了深度 MLP 的训练、归一化与反向传播。下一课，我们把上下文窗口从 3 个字符拉长到 <strong>8 个字符</strong>，不再一股脑拍扁塞进一层，而是像折二叉树一样逐层融合相邻字符（<code>8 → 4 → 2 → 1</code>），用 <strong>层次化感受野</strong> 升级语言模型！</p></blockquote>
+<div class="code-block"><span class="code-lang">bash</span><pre><code class="language-bash"># 一键运行教学演示（打印 7 个中间张量 + 7 个参数的 float64 精度对照表）
+uv run python 02-makemore/05-backprop/lab05_backprop.py
+
+# 运行全部单元测试验证手写反向与对比报告
+uv run pytest -q 02-makemore/05-backprop/check_lab05_backprop.py</code></pre></div>
+<p>打开 <a href="lab05_backprop.py">lab05_backprop.py</a>，顺着代码里的 <strong>5 个 <code>【重点环节】</code></strong> 对照本讲精读即可。</p></div></div></section>
+    </div>
+  </main>
+
+  <footer class="deck-footer deck-only" aria-label="Slide navigation">
+    <button type="button" class="btn" id="prevBtn">← 上一页</button>
+    <span class="counter" id="bottomCounter">1 / 19</span>
+    <button type="button" class="btn" id="nextBtn">下一页 →</button>
+    <span class="deck-hint">键盘 ← / → / Space 翻页</span>
+  </footer>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const outlineItems = Array.from(document.querySelectorAll('.outline-item'));
+  const progressFill = document.getElementById('progressFill');
+  const topCounter = document.getElementById('topCounter');
+  const bottomCounter = document.getElementById('bottomCounter');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const modeToggle = document.getElementById('modeToggle');
+  const outlineToggle = document.getElementById('outlineToggle');
+  const outlineClose = document.getElementById('outlineClose');
+  const outlineDrawer = document.getElementById('outlineDrawer');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+  const total = slides.length;
+  let current = 0;
+  let mode = 'deck';
+
+  function loadSavedMode() {
+    try {
+      const saved = localStorage.getItem('makemore_slides_mode');
+      if (saved === 'scroll' || saved === 'deck') return saved;
+    } catch (_) {}
+    return 'deck';
+  }
+
+  function saveMode(nextMode) {
+    try {
+      localStorage.setItem('makemore_slides_mode', nextMode);
+    } catch (_) {}
+  }
+
+  function setDrawer(open) {
+    outlineDrawer.classList.toggle('is-open', open);
+    drawerBackdrop.classList.toggle('is-open', open);
+    outlineToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateUI() {
+    slides.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    outlineItems.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    const label = (current + 1) + ' / ' + total;
+    topCounter.textContent = label;
+    bottomCounter.textContent = label;
+    prevBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= total - 1;
+    if (mode === 'deck') {
+      const pct = total > 1 ? ((current + 1) / total) * 100 : 100;
+      progressFill.style.width = pct.toFixed(2) + '%';
+    }
+  }
+
+  function goTo(index, updateHash) {
+    const clamped = Math.max(0, Math.min(total - 1, index));
+    current = clamped;
+    updateUI();
+    if (mode === 'scroll') {
+      slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    if (updateHash !== false) {
+      history.replaceState(null, '', '#slide-' + (current + 1));
+    }
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    root.setAttribute('data-mode', mode);
+    modeToggle.textContent = mode === 'deck' ? '切换为讲义滚动模式' : '切换为幻灯片模式';
+    saveMode(mode);
+    updateUI();
+    if (mode === 'scroll') {
+      updateScrollProgress();
+      requestAnimationFrame(() => {
+        slides[current].scrollIntoView({ behavior: 'instant', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
+
+  function updateScrollProgress() {
+    if (mode !== 'scroll') return;
+    const doc = document.documentElement;
+    const scrollable = doc.scrollHeight - window.innerHeight;
+    const pct = scrollable > 0 ? Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)) : 100;
+    progressFill.style.width = pct.toFixed(2) + '%';
+  }
+
+  function jumpToHash(rawHash) {
+    if (!rawHash || rawHash === '#') return false;
+    const id = decodeURIComponent(rawHash.slice(1));
+    const slideMatch = /^slide-(\d+)$/.exec(id);
+    if (slideMatch) {
+      goTo(parseInt(slideMatch[1], 10) - 1, false);
+      return true;
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const parentSlide = target.closest('.slide');
+      if (parentSlide) {
+        const idx = parseInt(parentSlide.dataset.index || '0', 10);
+        goTo(idx, false);
+        if (mode === 'scroll') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  prevBtn.addEventListener('click', () => goTo(current - 1));
+  nextBtn.addEventListener('click', () => goTo(current + 1));
+  modeToggle.addEventListener('click', () => setMode(mode === 'deck' ? 'scroll' : 'deck'));
+  outlineToggle.addEventListener('click', () => setDrawer(!outlineDrawer.classList.contains('is-open')));
+  outlineClose.addEventListener('click', () => setDrawer(false));
+  drawerBackdrop.addEventListener('click', () => setDrawer(false));
+
+  outlineItems.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.slide || '0', 10);
+      setDrawer(false);
+      goTo(idx);
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (jumpToHash(href)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = (event.target && event.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (event.key === 'Escape') {
+      setDrawer(false);
+      return;
+    }
+    if (mode !== 'deck') return;
+
+    if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+      event.preventDefault();
+      goTo(current + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      goTo(current - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goTo(total - 1);
+    }
+  });
+
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  window.addEventListener('hashchange', () => jumpToHash(window.location.hash));
+
+  setMode(loadSavedMode());
+  jumpToHash(window.location.hash);
+})();
+</script>
 </body>
 </html>

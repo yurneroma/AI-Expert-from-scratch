@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-mode="deck">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bigram 语言模型：从数格子到第一层神经网络</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --surface: #fffdf9;
+    --surface-muted: #f2ede3;
+    --ink: #1e2328;
+    --ink-soft: #545c65;
+    --ink-faint: #7c848d;
+    --border: #e3dccf;
+    --border-strong: #cfc5b4;
+    --accent: #244872;
+    --accent-soft: #eaf0f7;
+    --warm: #b5541a;
+    --warm-soft: #fbf1e8;
+    --code-bg: #1e242c;
+    --code-ink: #edf1f5;
+    --diagram-bg: #f9f6ee;
+    --shadow: 0 14px 36px rgba(34, 28, 18, 0.08), 0 2px 8px rgba(34, 28, 18, 0.04);
+    --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Consolas", "PingFang SC", monospace;
+    --topbar-h: 56px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(36, 72, 114, 0.12);
+    z-index: 50;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 5.26%;
+    background: linear-gradient(90deg, var(--accent), var(--warm));
+    transition: width 0.22s ease;
+  }
+
+  /* Top bar */
+  .topbar {
+    position: fixed;
+    top: 3px;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    background: rgba(255, 253, 249, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    z-index: 40;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-meta {
+    font-size: 12px;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .brand-meta { display: none; }
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: #1c3a5d;
+    border-color: #1c3a5d;
+  }
+
+  .counter {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    padding: 0 6px;
+    min-width: 58px;
+    text-align: center;
+  }
+
+  /* Outline drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 22, 25, 0.28);
+    z-index: 44;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .outline-drawer {
+    position: fixed;
+    top: calc(var(--topbar-h) + 3px);
+    left: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.08);
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+  }
+  .outline-drawer.is-open {
+    transform: translateX(0);
+  }
+  .outline-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .outline-list {
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .outline-item {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .outline-item:hover {
+    background: var(--surface-muted);
+    color: var(--ink);
+  }
+  .outline-item.is-active {
+    background: var(--accent-soft);
+    border-color: rgba(36, 72, 114, 0.22);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .outline-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    flex-shrink: 0;
+  }
+  .outline-item.is-active .outline-num {
+    color: var(--accent);
+  }
+
+  /* Main stage */
+  .stage {
+    padding-top: calc(var(--topbar-h) + 26px);
+    padding-bottom: 84px;
+    padding-left: 20px;
+    padding-right: 20px;
+    min-height: 100vh;
+  }
+
+  /* Deck Mode */
+  html[data-mode="deck"] .stage {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  html[data-mode="deck"] .slides-container {
+    width: 100%;
+    max-width: 960px;
+  }
+  html[data-mode="deck"] .slide {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    min-height: min(74vh, 660px);
+    padding: 36px 48px 44px;
+    animation: slideFade 0.18s ease;
+  }
+  html[data-mode="deck"] .slide.is-active {
+    display: block;
+  }
+  html[data-mode="deck"] .slide-cover {
+    display: none;
+  }
+  html[data-mode="deck"] .slide-cover.is-active {
+    display: flex;
+    align-items: center;
+  }
+  html[data-mode="deck"] .slide-cover .slide-inner {
+    width: 100%;
+  }
+  @keyframes slideFade {
+    from { opacity: 0.4; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scroll Mode */
+  html[data-mode="scroll"] .deck-only {
+    display: none !important;
+  }
+  html[data-mode="scroll"] .slides-container {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  html[data-mode="scroll"] .slide {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(34, 28, 18, 0.04);
+    padding: 30px 40px 36px;
+    scroll-margin-top: calc(var(--topbar-h) + 18px);
+  }
+
+  @media (max-width: 680px) {
+    html[data-mode="deck"] .slide,
+    html[data-mode="scroll"] .slide {
+      padding: 22px 20px 26px;
+      border-radius: 12px;
+    }
+  }
+
+  /* Slide internal layout */
+  .slide-kicker {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.02em;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cover-content {
+    padding: 28px 0 12px;
+  }
+  .cover-eyebrow {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--warm);
+    background: var(--warm-soft);
+    border: 1px solid rgba(181, 84, 26, 0.22);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+  }
+  .cover-title {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.25;
+    margin: 0 0 14px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .cover-subtitle {
+    font-size: 18px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    margin: 0 0 28px;
+    max-width: 680px;
+  }
+  .cover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cover-pill {
+    font-size: 12px;
+    color: var(--ink-soft);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border-radius: 6px;
+  }
+
+  /* Typography */
+  .slide-body h1 {
+    font-size: 27px;
+    line-height: 1.32;
+    margin: 0 0 16px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .slide-body h2 {
+    font-size: 21px;
+    line-height: 1.38;
+    margin: 24px 0 12px;
+    color: var(--accent);
+  }
+  .slide-body h2:first-child {
+    margin-top: 0;
+  }
+  .slide-body h3 {
+    font-size: 17px;
+    line-height: 1.45;
+    margin: 18px 0 8px;
+    color: var(--ink);
+  }
+  .slide-body h4 {
+    font-size: 15px;
+    margin: 14px 0 6px;
+    color: var(--ink-soft);
+  }
+  .slide-body p {
+    margin: 0 0 14px;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  .slide-body ul, .slide-body ol {
+    margin: 0 0 16px;
+    padding-left: 24px;
+    font-size: 16px;
+  }
+  .slide-body li {
+    margin-bottom: 6px;
+  }
+  .slide-body strong {
+    color: #11161b;
+    font-weight: 600;
+  }
+  .slide-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .slide-body a:hover {
+    color: var(--warm);
+  }
+  .slide-body code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #2c3540;
+  }
+
+  /* Callout blockquote */
+  .callout {
+    margin: 16px 0;
+    padding: 14px 18px;
+    background: var(--warm-soft);
+    border-left: 4px solid var(--warm);
+    border-radius: 0 10px 10px 0;
+    color: var(--ink);
+  }
+  .callout p:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ASCII Diagram Box */
+  .diagram-box {
+    margin: 16px 0;
+    padding: 16px 20px;
+    background: var(--diagram-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .diagram-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #26313d;
+    white-space: pre;
+  }
+  .diagram-pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Code block */
+  .code-block {
+    position: relative;
+    margin: 16px 0;
+    background: var(--code-bg);
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #2e3743;
+  }
+  .code-lang {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #9aa7b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 16px 20px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--code-ink);
+  }
+  .code-block pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* Tables */
+  .table-wrap {
+    margin: 16px 0;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--surface);
+  }
+  th, td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  thead th {
+    background: var(--surface-muted);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+  tbody tr:hover td {
+    background: #faf7f0;
+  }
+
+  .slide-rule {
+    border: none;
+    border-top: 1px dashed var(--border-strong);
+    margin: 20px 0;
+  }
+
+  /* Deck bottom navigation bar */
+  .deck-footer {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 253, 249, 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 24px rgba(34, 28, 18, 0.1);
+    z-index: 35;
+  }
+  .deck-hint {
+    font-size: 12px;
+    color: var(--ink-faint);
+    padding: 0 8px;
+  }
+  @media (max-width: 640px) {
+    .deck-hint { display: none; }
+  }
+
+  @media print {
+    .topbar, .progress-track, .outline-drawer, .drawer-backdrop, .deck-footer {
+      display: none !important;
+    }
+    .stage {
+      padding: 0;
+    }
+    .slide {
+      display: block !important;
+      box-shadow: none !important;
+      border: 1px solid #ddd !important;
+      page-break-inside: avoid;
+      margin-bottom: 18px;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="btn" id="outlineToggle" aria-expanded="false" aria-controls="outlineDrawer">目录</button>
+      <span class="brand-title">Bigram 语言模型：从数格子到第一层神经网络</span>
+      <span class="brand-meta">02 · Makemore 从零构建语言模型 · Lecture 01</span>
+    </div>
+    <div class="topbar-right">
+      <span class="counter deck-only" id="topCounter">1 / 19</span>
+      <button type="button" class="btn btn-primary" id="modeToggle">切换为讲义滚动模式</button>
+    </div>
+  </header>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="outline-drawer" id="outlineDrawer" aria-label="Slide outline">
+    <div class="outline-header">
+      <span>讲义目录（19 页）</span>
+      <button type="button" class="btn" id="outlineClose">关闭</button>
+    </div>
+    <nav class="outline-list" id="outlineList">
+      <button type="button" class="outline-item is-active" data-slide="0"><span class="outline-num">01</span><span class="outline-text">Bigram 语言模型：从数格子到第一层神经网络</span></button><button type="button" class="outline-item" data-slide="1"><span class="outline-num">02</span><span class="outline-text">今天要解决的核心问题</span></button><button type="button" class="outline-item" data-slide="2"><span class="outline-num">03</span><span class="outline-text">直觉：语言模型其实只做一道选择题</span></button><button type="button" class="outline-item" data-slide="3"><span class="outline-num">04</span><span class="outline-text">为什么要引入边界符 . ？</span></button><button type="button" class="outline-item" data-slide="4"><span class="outline-num">05</span><span class="outline-text">计数法第一步：把整份语料数成一张表格</span></button><button type="button" class="outline-item" data-slide="5"><span class="outline-num">06</span><span class="outline-text">计数法第二步：按行归一化，把次数变成条件概率</span></button><button type="button" class="outline-item" data-slide="6"><span class="outline-num">07</span><span class="outline-text">计数法第三步：一个 0 为什么会毁掉整个模型？</span></button><button type="button" class="outline-item" data-slide="7"><span class="outline-num">08</span><span class="outline-text">怎么给模型打分（上）：似然的直觉</span></button><button type="button" class="outline-item" data-slide="8"><span class="outline-num">09</span><span class="outline-text">怎么给模型打分（中）：数值下溢与对数魔法</span></button><button type="button" class="outline-item" data-slide="9"><span class="outline-num">10</span><span class="outline-text">怎么给模型打分（下）：平均 NLL 与直觉刻度尺</span></button><button type="button" class="outline-item" data-slide="10"><span class="outline-num">11</span><span class="outline-text">让模型开口造词：自回归采样</span></button><button type="button" class="outline-item" data-slide="11"><span class="outline-num">12</span><span class="outline-text">视角切换：为什么要把“数格子”改写成神经网络？</span></button><button type="button" class="outline-item" data-slide="12"><span class="outline-num">13</span><span class="outline-text">单层神经 Bigram：为什么 W[x] 等价于 onehot(x) @ W？</span></button><button type="button" class="outline-item" data-slide="13"><span class="outline-num">14</span><span class="outline-text">Softmax 的直觉：为什么一定要先取 exp()？</span></button><button type="button" class="outline-item" data-slide="14"><span class="outline-num">15</span><span class="outline-text">梯度下降的直觉：为什么要“减去”学习率 × 梯度？</span></button><button type="button" class="outline-item" data-slide="15"><span class="outline-num">16</span><span class="outline-text">惊人巧合：为什么 L2 正则 ≈ 拉普拉斯平滑？</span></button><button type="button" class="outline-item" data-slide="16"><span class="outline-num">17</span><span class="outline-text">工程避坑：手写 PyTorch Bigram 最容易踩的 3 个坑</span></button><button type="button" class="outline-item" data-slide="17"><span class="outline-num">18</span><span class="outline-text">Bigram 的天花板：为什么再怎么训练也突破不了 2.45？</span></button><button type="button" class="outline-item" data-slide="18"><span class="outline-num">19</span><span class="outline-text">本课核心收获、下课预告与 Lab 01 导览</span></button>
+    </nav>
+  </aside>
+
+  <main class="stage">
+    <div class="slides-container" id="slidesContainer">
+      <section class="slide slide-cover is-active" id="slide-1" data-index="0"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>1 / 19</span></div><div class="slide-body"><div class="cover-content"><div class="cover-eyebrow">02 · Makemore 从零构建语言模型 · Lecture 01</div><h1 class="cover-title">Bigram 语言模型：从数格子到第一层神经网络</h1><p class="cover-subtitle">用最简单的“看一个字，猜下一个字”，走通语言模型的完整闭环</p><div class="cover-meta"><span class="cover-pill">共 19 页讲义</span><span class="cover-pill">支持 幻灯片模式 / 讲义滚动模式 切换</span></div></div></div></div></section><section class="slide" id="slide-2" data-index="1"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>2 / 19</span></div><div class="slide-body"><h1>今天要解决的核心问题</h1>
+<p>我们手里有一份 <code>names.txt</code>，里面装着 <strong>32,033 个真实英文名字</strong>（如 <code>emma</code>、<code>olivia</code>、<code>ava</code>）。</p>
+<p>这节课我们只死磕一个入门问题：</p>
+<blockquote class="callout"><p><strong>怎么从零造出你的第一个语言模型，让它自己“发明”出听起来像英文名字的新词？</strong></p></blockquote>
+<p>今天分四幕走完，不需要任何深度学习前置知识：</p>
+<ol><li><strong>计数法</strong>：用最朴素的“数次数 + 归一化 + 平滑”做出第一个模型。</li><li><strong>打分与造词</strong>：怎么客观评判模型好坏（NLL），并让它开口生成名字。</li><li><strong>神经网络重写</strong>：用一层权重 <code>W</code>、Softmax 和梯度下降，学出同一张概率表。</li><li><strong>撞墙与破局</strong>：看清 Bigram 为什么卡在 <code>2.45</code>，引出下一课的 Context MLP。</li></ol></div></div></section><section class="slide" id="slide-3" data-index="2"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>3 / 19</span></div><div class="slide-body"><h1>直觉：语言模型其实只做一道选择题</h1>
+<p>“语言模型（Language Model）”听起来很玄乎，其实它每天只重复做一道选择题：</p>
+<blockquote class="callout"><p><strong>给你已经写出来的上文，猜下一个符号（Token）是谁的概率分布。</strong></p></blockquote>
+<p>在本系列课程里，我们把<strong>单个字符</strong>当作最小单位。而今天要做的 <strong>Bigram（二元文法）</strong> 是最极简的版本：<strong>它只看当前这 1 个字符，就猜下一个字符是什么。</strong></p>
+<p>以名字 <code>emma</code> 为例，模型要连续回答 5 道选择题：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>当前看到的字      模型要猜的下一个字
+     .     ───►     e      （名字刚开始，第一个字母是什么？）
+     e     ───►     m      （看到 e，后面最可能接什么？）
+     m     ───►     m      （看到 m，后面最可能接什么？）
+     m     ───►     a      （看到 m，后面最可能接什么？）
+     a     ───►     .      （看到 a，名字是不是该结束了？）</code></pre></figure>
+<p>只要每一步都能给 27 个候选字符分配合理的概率，模型就能一字一字“写”出新名字。</p></div></div></section><section class="slide" id="slide-4" data-index="3"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>4 / 19</span></div><div class="slide-body"><h1>为什么要引入边界符 <code>.</code> ？</h1>
+<p><strong>先试一个偷懒方案</strong>：词表里只放 <code>a</code> 到 <code>z</code> 这 26 个字母，行不行？</p>
+<p>立刻会遇到两个尴尬问题：</p>
+<ul><li><strong>不知道怎么开头</strong>：还没写任何字母时，拿什么当“当前字符”去猜第一个字？</li><li><strong>不知道何时停笔</strong>：写出 <code>emma</code> 之后，是继续往后拼，还是到这里就该结束？</li></ul>
+<p>解决办法非常优雅——引入一个特殊的 <strong>边界符（Boundary Token）<code>.</code></strong>，同时兼任<strong>起点</strong>和<strong>终点</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">原始名字</th><th style="text-align:left">补上首尾边界符</th><th style="text-align:left">拆出的相邻字符对（当前 → 下一个）</th><th style="text-align:center">条数</th></tr></thead><tbody><tr><td style="text-align:left"><code>&quot;ab&quot;</code></td><td style="text-align:left"><code>.ab.</code></td><td style="text-align:left"><code>.→a</code>, <code>a→b</code>, <code>b→.</code></td><td style="text-align:center">3</td></tr><tr><td style="text-align:left"><code>&quot;aa&quot;</code></td><td style="text-align:left"><code>.aa.</code></td><td style="text-align:left"><code>.→a</code>, <code>a→a</code>, <code>a→.</code></td><td style="text-align:center">3</td></tr><tr><td style="text-align:left"><code>&quot;emma&quot;</code></td><td style="text-align:left"><code>.emma.</code></td><td style="text-align:left"><code>.→e</code>, <code>e→m</code>, <code>m→m</code>, <code>m→a</code>, <code>a→.</code></td><td style="text-align:center">5</td></tr></tbody></table></div>
+<p><strong>词表约定</strong>：固定把 <code>.</code> 放在 <strong>0 号位置</strong>，其余字母按字母表排序——迷你语料 <code>[&quot;ab&quot;, &quot;aa&quot;]</code> 词表大小 <code>V = 3</code>；真实 <code>names.txt</code> 词表大小 <code>V = 27</code>。</p></div></div></section><section class="slide" id="slide-5" data-index="4"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>5 / 19</span></div><div class="slide-body"><h1>计数法第一步：把整份语料数成一张表格</h1>
+<p>既然只看当前 1 个字符，最朴素的想法就是：<strong>把每种 <code>(当前字符 → 下一个字符)</code> 出现过多少次，全部数进一张表格！</strong></p>
+<p>拿只有两个词的迷你语料 <code>words = [&quot;ab&quot;, &quot;aa&quot;]</code> 手算一遍。全部 6 条转移是： <code>.→a</code>, <code>a→b</code>, <code>b→.</code> 和 <code>.→a</code>, <code>a→a</code>, <code>a→.</code>。</p>
+<p>填进一张 <strong><code>3 × 3</code> 计数矩阵 <code>counts</code></strong>（<strong>行 = 当前字符，列 = 下一个字符</strong>）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>           列（下一个字符）
+            .    a    b
+行    .  [  0,   2,   0 ]   ◀── 名字开头一共出现了 2 次 &#x27;a&#x27;
+(当   a  [  1,   1,   1 ]   ◀── &#x27;a&#x27; 后面出现过 1 次 &#x27;.&#x27;、1 次 &#x27;a&#x27;、1 次 &#x27;b&#x27;
+前)   b  [  1,   0,   0 ]   ◀── &#x27;b&#x27; 后面只出现过 1 次 &#x27;.&#x27;</code></pre></figure>
+<p>换成真实的 <code>names.txt</code>（32,033 个名字，共 228,146 条转移），就是一张 <strong><code>27 × 27</code> 的整数计数表</strong>。</p></div></div></section><section class="slide" id="slide-6" data-index="5"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>6 / 19</span></div><div class="slide-body"><h1>计数法第二步：按行归一化，把次数变成条件概率</h1>
+<p>计数还不是概率。生成名字时我们要问：<strong>“已知当前字符是 <code>x</code>，下一个字符是 <code>y</code> 的概率是多少？”</strong></p>
+<p>只需要对计数矩阵 <strong>按行归一化（Row Normalization）</strong>——把每一行的每个数字，除以<strong>这一行自己的总和</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>行 &#x27;.&#x27; : [0, 2, 0]   行和 = 2   ───►   [0.00, 1.00, 0.00]   （本行之和 = 1.0）
+行 &#x27;a&#x27; : [1, 1, 1]   行和 = 3   ───►   [0.33, 0.33, 0.33]   （本行之和 = 1.0）
+行 &#x27;b&#x27; : [1, 0, 0]   行和 = 1   ───►   [1.00, 0.00, 0.00]   （本行之和 = 1.0）</code></pre></figure>
+<p><strong>小白必问：为什么是除以“这一行的和”，而不是除以“整张表的总和”？</strong></p>
+<ul><li>除以整张表总和（<code>6</code>），得到的是<strong>联合概率</strong> <code>P(当前是 x 且 下一个是 y)</code>；</li><li>生成时我们已经<strong>确切知道当前站在哪一行</strong>，需要的是<strong>条件概率</strong> <code>P(下一个是 y | 当前是 x)</code>，所以这一行里所有候选字符的概率之和必须正好等于 <code>1.0</code>！</li></ul></div></div></section><section class="slide" id="slide-7" data-index="6"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>7 / 19</span></div><div class="slide-body"><h1>计数法第三步：一个 <code>0</code> 为什么会毁掉整个模型？</h1>
+<p>回头盯一眼上一页的第一行：<code>P(&#x27;b&#x27; | &#x27;.&#x27;) = 0.00</code>。</p>
+<p>现在假设测试集里来了一个新名字 <code>&quot;bob&quot;</code>。模型一看到开头是 <code>.→b</code>，就会判它“<strong>绝对不可能发生（概率 = 0）</strong>”——稍后计算对数评分时：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>-ln(0) = +∞    ◀── 只要整份测试集里撞见一个 0，整张成绩单直接爆炸！</code></pre></figure>
+<p><strong>解法非常朴素</strong>：在按行归一化之前，给计数矩阵的<strong>每一个格子都加上一个正数 <code>k</code></strong>（比如 <code>k = 1.0</code>），假装每种组合至少见过 <code>k</code> 次：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>行 &#x27;.&#x27; 原始计数 : [0, 2, 0]   ───► 归一化 : [0.00, 1.00, 0.00]  （遇到 &#x27;b&#x27; 直接爆炸）
+每个格子加 1.0  : [1, 3, 1]   ───► 归一化 : [0.20, 0.60, 0.20]  （依然最看好 &#x27;a&#x27;，也留了余地）</code></pre></figure>
+<blockquote class="callout"><p><strong>起名字时间</strong>：这种给每个格子加小正数的技巧叫 <strong>拉普拉斯平滑（Laplace / Add-k Smoothing）</strong>。<code>k</code> 太小（<code>0</code>）容易撞见无穷大；<code>k</code> 太大（<code>1000</code>）会把真实数据淹没，退化成均匀瞎猜。</p></blockquote></div></div></section><section class="slide" id="slide-8" data-index="7"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>8 / 19</span></div><div class="slide-body"><h1>怎么给模型打分（上）：似然的直觉</h1>
+<p>假设我们调出了两个不同版本的概率表，怎么客观判断<strong>谁更好</strong>？</p>
+<p>先看一个抛硬币类比：如果一枚硬币连续抛出“正、正、反”，正面概率 <code>0.7</code> 的硬币猜中这串结果的概率是 <code>0.7 × 0.7 × 0.3 = 0.147</code>；而正面概率 <code>0.1</code> 的硬币只有 <code>0.1 × 0.1 × 0.9 = 0.009</code>。</p>
+<p>语言模型完全一样！拿名字 <strong><code>&quot;ab&quot;</code></strong>（3 步转移：<code>.→a</code>, <code>a→b</code>, <code>b→.</code>）来看：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>模型一口气精准生成出 &quot;ab&quot; 的总概率：
+
+  P(&quot;ab&quot;)  =  P(a | .)  ×  P(b | a)  ×  P(. | b)
+           =    0.60    ×    0.33    ×    0.50
+           =    0.099</code></pre></figure>
+<p>把整份语料里所有真实转移的概率全部乘起来，就得到了 <strong>似然（Likelihood）</strong>——它代表<strong>“这个模型一口气精准生成出整份真实语料的概率”</strong>。</p>
+<blockquote class="callout"><p><strong>直觉结论</strong>：似然越大，说明模型把越高的概率分配给了真实发生过的字符，模型就越好！</p></blockquote></div></div></section><section class="slide" id="slide-9" data-index="8"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>9 / 19</span></div><div class="slide-body"><h1>怎么给模型打分（中）：数值下溢与对数魔法</h1>
+<p>但真把 <code>names.txt</code> 里全部 <strong>228,146 条转移</strong>的概率乘起来，计算机立刻就罢工了！</p>
+<p>看看连乘小数有多可怕（哪怕每一步概率都高达 <code>0.1</code>）：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>10  步连乘 : 0.1¹⁰  = 10⁻¹⁰
+100 步连乘 : 0.1¹⁰⁰ = 10⁻¹⁰⁰
+325 步连乘 : 0.1³²⁵ &lt; 5 × 10⁻³²⁴   ◀── 超过 64 位浮点数下限，直接变成 0.0！</code></pre></figure>
+<p>才乘了 325 步就归零了，228,146 步连乘的结果在电脑里永远是 <code>0.0</code>，根本没法比大小！这就是 <strong>数值下溢（Underflow）</strong>。</p>
+<p><strong>救星是中学学过的对数恒等式</strong>：<code>ln(a × b) = ln(a) + ln(b)</code>！</p>
+<ul><li>它把危险的“连乘”变成了绝对安全的“<strong>累加</strong>”：<code>220,000 × (-2.30) ≈ -506,000</code>，绝不会下溢；</li><li>而且 <code>ln(x)</code> 严格单调递增——原本似然越大的模型，取完对数依然越大，<strong>排名丝毫不变</strong>！</li></ul>
+<blockquote class="callout"><p>把所有转移的 <code>ln P(yᵢ | xᵢ)</code> 加起来，就叫 <strong>对数似然（Log-Likelihood）</strong>。</p></blockquote></div></div></section><section class="slide" id="slide-10" data-index="9"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>10 / 19</span></div><div class="slide-body"><h1>怎么给模型打分（下）：平均 NLL 与直觉刻度尺</h1>
+<p>对数似然还有两个小别扭：</p>
+<ol><li>因为 <code>0 &lt; p ≤ 1</code>，<code>ln(p)</code> 全是<strong>负数</strong>（越大越好，但深度学习习惯把损失 Loss 定义成“<strong>越低越好</strong>”）；</li><li>语料越长、加起来越负，100 个名字和 3 万个名字没法直接比。</li></ol>
+<p>只需两步收尾：<strong>前面加个负号</strong>，再<strong>除以转移总数 <code>N</code></strong>，就得到了语言模型界最通用的评分标准——<strong>平均负对数似然（Average NLL）</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>NLL = - (1 / N) · ∑ ln P(yᵢ | xᵢ)</code></pre></figure>
+<p><strong>把 <code>names.txt</code>（<code>V = 27</code>）放上直觉刻度尺</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">模型水平</th><th style="text-align:center">给真实下一字符的平均概率</th><th style="text-align:center">平均 NLL（越低越好）</th></tr></thead><tbody><tr><td style="text-align:left">完美预言家（每次 100% 猜中）</td><td style="text-align:center"><code>1.000</code></td><td style="text-align:center"><code>0.0000</code></td></tr><tr><td style="text-align:left"><strong>计数 Bigram (<code>smoothing = 1.0</code>)</strong></td><td style="text-align:center"><code>~0.086</code></td><td style="text-align:center"><strong><code>2.4546</code></strong></td></tr><tr><td style="text-align:left"><strong>均匀瞎猜基线</strong>（27 个字符等概率 <code>1/27</code>）</td><td style="text-align:center"><code>0.037</code></td><td style="text-align:center"><strong><code>ln(27) ≈ 3.2958</code></strong></td></tr></tbody></table></div>
+<blockquote class="callout"><p>以后只要看到新模型的 NLL 比 <code>3.2958</code> 低，就说明它比瞎猜强；比 <code>2.4546</code> 低，就说明它打败了 Bigram！</p></blockquote></div></div></section><section class="slide" id="slide-11" data-index="10"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>11 / 19</span></div><div class="slide-body"><h1>让模型开口造词：自回归采样</h1>
+<p>有了 <code>27 × 27</code> 概率表 <code>P</code>，怎么让模型从零生成一个新名字？</p>
+<p>答案是 <strong>自回归采样（Autoregressive Sampling）</strong>——把这一步抽出来的字符，立刻喂回去当作下一步的输入，循环往复直到抽中 <code>.</code>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>起点 &#x27;.&#x27;
+  │  查第 0 行概率 P[0]  ──►  torch.multinomial 按权重抽签  ──►  抽到 &#x27;m&#x27;
+  ▼
+当前 &#x27;m&#x27;
+  │  查第 13 行概率 P[13] ──►  torch.multinomial 按权重抽签  ──►  抽到 &#x27;a&#x27;
+  ▼
+当前 &#x27;a&#x27;
+  │  查第 1 行概率 P[1]  ──►  torch.multinomial 按权重抽签  ──►  抽到 &#x27;x&#x27;
+  ▼
+当前 &#x27;x&#x27;
+  │  查第 24 行概率 P[24] ──►  torch.multinomial 按权重抽签  ──►  抽到 &#x27;.&#x27;（停笔！）
+  ▼
+最终输出: &quot;max&quot;</code></pre></figure>
+<p>在 <code>names.txt</code> 上实际采样得到的名字：<code>cexze</code>、<code>momasurailezitynn</code>、<code>konimittain</code>、<code>llayn</code>、<code>ka</code>、<code>da</code>。 比纯乱码（<code>xzqjvwp</code>）好得多——已经学会了元音辅音交替，但依然很怪，因为每写一个字时它已经忘了前面的历史。</p></div></div></section><section class="slide" id="slide-12" data-index="11"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>12 / 19</span></div><div class="slide-body"><h1>视角切换：为什么要把“数格子”改写成神经网络？</h1>
+<p>既然数格子 10 行代码就能一步到位拿到最优 Bigram 概率表，为什么还要大费周章用神经网络重做一遍？</p>
+<blockquote class="callout"><p><strong>因为“数格子”没有未来。</strong> - 看 1 个字：表格大小 <code>27² = 729</code>（轻松数完）； - 看 3 个字：表格大小 <code>27⁴ = 531,441</code>（大部分格子都是 0）； - 看 10 个字：表格大小 <code>27¹¹ ≈ 5.5 × 10¹⁵</code>（全世界内存都装不下）。</p></blockquote>
+<p>而神经网络只需要一套紧凑的可学习参数，就能平滑扩展到任意长度的上下文。今天我们先用<strong>最简单的一层神经网络</strong>重做 Bigram，亲眼确认它能和计数法学出<strong>同一张概率表</strong>！</p>
+<p>第一步：把语料改写成监督学习题库 <code>(X, Y)</code>。以 <code>&quot;ab&quot;</code>（<code>.=0, a=1, b=2</code>）为例：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>输入 X = [0, 1, 2]    # 当前字符: &#x27;.&#x27;, &#x27;a&#x27;, &#x27;b&#x27;
+目标 Y = [1, 2, 0]    # 正确答案: &#x27;a&#x27;, &#x27;b&#x27;, &#x27;.&#x27;</code></pre></figure></div></div></section><section class="slide" id="slide-13" data-index="12"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>13 / 19</span></div><div class="slide-body"><h1>单层神经 Bigram：为什么 <code>W[x]</code> 等价于 <code>one_hot(x) @ W</code>？</h1>
+<p>我们只建<strong>一个可学习参数矩阵 <code>W</code></strong>，形状为 <strong><code>(V, V)</code></strong>（在 <code>names.txt</code> 上是 <code>(27, 27)</code>）。</p>
+<p>教科书里常把前向传播写成两步：</p>
+<ol><li>把字符编号 <code>x</code> 变成 <strong>One-Hot 向量</strong>（只有第 <code>x</code> 位是 <code>1</code>，其余全是 <code>0</code>）；</li><li>做矩阵乘法：<code>one_hot(x) @ W</code>。</li></ol>
+<p>但手算一下就会发现：一个只有第 <code>1</code> 位是 <code>1</code> 的行向量去乘矩阵 <code>W</code>，结果<strong>正好就是把 <code>W</code> 的第 <code>1</code> 行直接抽出来</strong>！</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>                    W (3, 3)
+one_hot(1)         [ w00  w01  w02 ]
+[0, 1, 0]    @     [ w10  w11  w12 ]   =   [ w10, w11, w12 ]   ==   W[1]
+                   [ w20  w21  w22 ]</code></pre></figure>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">张量</th><th style="text-align:center">形状</th><th style="text-align:left">含义</th></tr></thead><tbody><tr><td style="text-align:left"><code>inputs</code> (<code>X</code>)</td><td style="text-align:center"><code>(N,)</code></td><td style="text-align:left"><code>N</code> 道题的当前字符编号（<code>int64</code>）</td></tr><tr><td style="text-align:left"><code>weights</code> (<code>W</code>)</td><td style="text-align:center"><code>(V, V)</code></td><td style="text-align:left">可学习权重；第 <code>i</code> 行是字符 <code>i</code> 后面接各字符的打分</td></tr><tr><td style="text-align:left"><code>logits = W[X]</code></td><td style="text-align:center"><code>(N, V)</code></td><td style="text-align:left">每道题给 <code>V</code> 个候选字符打出的<strong>原始分数（logits）</strong></td></tr></tbody></table></div></div></div></section><section class="slide" id="slide-14" data-index="13"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>14 / 19</span></div><div class="slide-body"><h1>Softmax 的直觉：为什么一定要先取 <code>exp()</code>？</h1>
+<p><code>W[x]</code> 抽出来的是一行任意实数（比如 <code>[-1.0, 2.0, 0.0]</code>），称为 <strong>Logits（原始分数）</strong>。怎么把它变成“全是正数、且加起来等于 1”的合法概率？</p>
+<p><strong>先试一个偷懒方案</strong>：直接把每个数除以这一行的总和？</p>
+<ul><li>不行！总和可能是 <code>0</code>（除以 0 报错），而且负数除以正数还是负数（概率不能为负）！</li></ul>
+<p><strong>Softmax 的两步魔法</strong>：</p>
+<ol><li><strong>先取指数 <code>exp(logits)</code></strong>：不管原来是正数、负数还是 0，<code>e^x</code> <strong>永远严格大于 0</strong>，并且严格保持“分高者更大”；</li><li><strong>再除以行和</strong>：立刻变成加起来正好等于 <code>1.0</code> 的合法概率分布！</li></ol>
+<figure class="diagram-box"><pre class="diagram-pre"><code>原始分数 logits = [-1.0,  2.0,  0.0]
+       │  取 exp()（变成正的“虚拟计数”）
+       ▼
+虚拟计数        = [ 0.37, 7.39, 1.00]   （行和 = 8.76）
+       │  除以行和
+       ▼
+概率 probs      = [ 0.04, 0.84, 0.11]   （总和 = 1.00，最高分拿到 84% 概率！）</code></pre></figure>
+<p>接着对真实目标算平均 <code>-ln(p)</code>——PyTorch 把这两步合并成一行数值更稳定的 <code>F.cross_entropy(logits, targets)</code>，算出来的就是前面的<strong>平均 NLL</strong>！</p></div></div></section><section class="slide" id="slide-15" data-index="14"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>15 / 19</span></div><div class="slide-body"><h1>梯度下降的直觉：为什么要“减去”学习率 × 梯度？</h1>
+<p>刚初始化时，<code>W</code> 里全是随机数，预测得一塌糊涂（<code>loss ≈ 3.77</code>，比瞎猜 <code>3.30</code> 还差）。怎么自动把它调好？</p>
+<p>想象你蒙着眼睛站在山谷里，目标是走到<strong>谷底（Loss 最低）</strong>，你只能用脚感受脚下的<strong>坡度（梯度 <code>W.grad</code>）</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>  Loss
+   ▲   \                     /
+   │    \  坡度 &lt; 0         /  坡度 &gt; 0
+   │     \ (往右走下坡)    /  (往左走下坡)
+   │      \_______________/
+   └───────────────────────────► 权重 W</code></pre></figure>
+<ul><li>如果坡度 <code>W.grad &gt; 0</code>（往右是上坡），我们必须<strong>往左走</strong>：减小 <code>W</code>（减去一个正数）；</li><li>如果坡度 <code>W.grad &lt; 0</code>（往右是下坡），我们必须<strong>往右走</strong>：增大 <code>W</code>（减去一个负数 = 加上正数）！</li></ul>
+<p>两种情况合二为一，就是那句著名的更新公式：<strong><code>W -= learning_rate * W.grad</code></strong>！</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>重复 steps 次：
+  ① 清零旧梯度   ──► weights.grad.zero_()
+  ② 前向算 loss  ──► loss = F.cross_entropy(W[X], Y) + reg * mean(W²)
+  ③ 反向求坡度   ──► loss.backward()
+  ④ 顺坡走一步   ──► with torch.no_grad(): W -= lr * W.grad</code></pre></figure></div></div></section><section class="slide" id="slide-16" data-index="15"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>16 / 19</span></div><div class="slide-body"><h1>惊人巧合：为什么 L2 正则 ≈ 拉普拉斯平滑？</h1>
+<p>在神经 Bigram 的损失里，我们悄悄加了一项 <strong>L2 正则化</strong>：<code>loss + reg * mean(W²)</code>。它和前面计数法里的<strong>拉普拉斯平滑</strong>有什么关系？</p>
+<p>顺着直觉推三步，你会拍案叫绝：</p>
+<ol><li><code>mean(W²)</code> 惩罚绝对值大的权重——它像一根橡皮筋，把 <code>W</code> 里的每一个数都往 <strong><code>0</code></strong> 拉；</li><li>假如 <code>reg</code> 极大，把 <code>W</code> 全部拉成了 <code>0</code>，经 Softmax 后会发生什么？</li></ol>
+<ul><li><strong><code>exp(0) = 1</code></strong> → 每一行的虚拟计数全是 <code>[1, 1, ..., 1]</code> → 归一化后变成 <strong><code>1/27</code> 均匀分布</strong>！</li></ul>
+<ol><li>所以 <code>reg</code> 越大，概率分布越平缓——这和计数法里调大 <code>smoothing</code> 起到了<strong>完全相同的平滑效果</strong>！</li></ol>
+<p><strong>在 <code>names.txt</code> 上跑完的真实对照</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">方法</th><th style="text-align:left">核心机制</th><th style="text-align:center">平均 NLL</th><th style="text-align:left">采样出的名字（相同随机种子）</th></tr></thead><tbody><tr><td style="text-align:left">计数 Bigram (<code>smoothing=1.0</code>)</td><td style="text-align:left">统计次数 + 平滑 + 归一化</td><td style="text-align:center"><code>2.4546</code></td><td style="text-align:left"><code>cexze, momasurailezitynn, konimittain, llayn</code></td></tr><tr><td style="text-align:left">单层神经 Bigram (<code>200 步</code>)</td><td style="text-align:left"><code>W[X]</code> + 交叉熵 + L2 正则</td><td style="text-align:center"><code>2.4803</code></td><td style="text-align:left"><code>cexze, momasurailezityha, konimittain, llayn</code></td></tr></tbody></table></div>
+<p>两条截然不同的路，最后居然学出了<strong>几乎一模一样的概率表和名字</strong>！</p></div></div></section><section class="slide" id="slide-17" data-index="16"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>17 / 19</span></div><div class="slide-body"><h1>工程避坑：手写 PyTorch Bigram 最容易踩的 3 个坑</h1>
+<p>概念全部打通后，把新手写代码时最常踩的 3 个 PyTorch 坑单独拎出来避雷：</p>
+<p><strong>坑 1：按行归一化时忘了 <code>keepdim=True</code></strong></p>
+<div class="code-block"><span class="code-lang">python</span><pre><code class="language-python"># ❌ 错：row_totals 形状变成 (27,)，广播时按“列”而不是按“行”相除！
+probs = counts / counts.sum(dim=1)
+
+# ✅ 对：keepdim=True 保持 (27, 1)，确保第 i 行除以第 i 行的总和
+probs = counts / counts.sum(dim=1, keepdim=True)</code></pre></div>
+<p><strong>坑 2：训练循环里忘了 <code>weights.grad.zero_()</code></strong></p>
+<ul><li>PyTorch 默认会把新算出来的梯度<strong>累加</strong>到旧 <code>.grad</code> 上。每一步开始前必须先清零，否则上一步的坡度会混进这一步，训练彻底跑偏。</li></ul>
+<p><strong>坑 3：更新参数时没包在 <code>with torch.no_grad():</code> 里</strong></p>
+<ul><li><code>weights -= lr * weights.grad</code> 是修改参数本身，不是模型前向计算。不加 <code>torch.no_grad()</code> 会被 PyTorch 记入计算图，直接触发原地修改叶子张量的报错！</li></ul></div></div></section><section class="slide" id="slide-18" data-index="17"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>18 / 19</span></div><div class="slide-body"><h1>Bigram 的天花板：为什么再怎么训练也突破不了 <code>2.45</code>？</h1>
+<p>无论你把神经 Bigram 训练 1,000 步还是 100,000 步，它的 NLL 永远卡在 <strong><code>~2.45</code></strong>，再也降不下去了。</p>
+<p>问题不在优化器，而在<strong>模型看到的视野只有 1 个字（信息瓶颈）</strong>：</p>
+<figure class="diagram-box"><pre class="diagram-pre"><code>真实名字       实际上文      Bigram 看到的输入      正确答案
+barbara         b a                a                  r
+aaden           a a                a                  d</code></pre></figure>
+<p>在 Bigram 眼里，这两道题的输入<strong>完全一模一样</strong>（都是 <code>a</code>）。它根本不知道这个 <code>a</code> 前面是 <code>b</code> 还是 <code>a</code>，只能把所有 <code>a</code> 后面的字母概率混成一锅平均猜。</p>
+<blockquote class="callout"><p><strong>唯一出路</strong>：把模型眼前的 1 个字符，扩大成最近 <code>T</code> 个字符——并且用神经网络避开 <code>27^T</code> 的表格爆炸！</p></blockquote></div></div></section><section class="slide" id="slide-19" data-index="18"><div class="slide-inner"><div class="slide-kicker"><span>02 · Makemore 从零构建语言模型</span><span>19 / 19</span></div><div class="slide-body"><h1>本课核心收获、下课预告与 Lab 01 导览</h1>
+<p><strong>本课 4 条带走的核心直觉</strong>：</p>
+<ol><li><strong>语言模型与边界符</strong>：语言模型 = 给定上文猜下一字符的概率；<code>.</code> 统一表示开头与结尾，词表 <code>V = 27</code>。</li><li><strong>计数法三步曲</strong>：统计 <code>(V, V)</code> 计数表 → 拉普拉斯平滑防止 <code>-ln(0) = +∞</code> → 按行归一化得条件概率。</li><li><strong>统一打分尺 NLL</strong>：连乘概率会下溢归零，取对数变累加、取负取平均得 <code>NLL</code>；均匀瞎猜 <code>ln(27) ≈ 3.2958</code>，Bigram <code>2.4546</code>。</li><li><strong>两条路殊途同归</strong>：单层神经 Bigram（<code>W[X]</code> + Softmax + <code>F.cross_entropy</code> + L2 正则）与平滑计数法学出同一张概率表，但神经网络能继续长大！</li></ol>
+<blockquote class="callout"><p><strong>下课预告（Lecture 02 · Context MLP）</strong>： 怎么让模型一次看见最近 <code>T</code> 个字符（区分 <code>ba → r</code> 和 <code>aa → d</code>），同时不让表格爆炸到 <code>27^T</code>？下一课我们复现 <strong>Bengio (2003)</strong> 的 <strong>Embedding + 两层 MLP</strong>，用仅 ~1.2 万个参数一举击穿 <code>2.45</code> 天花板！</p></blockquote>
+<div class="code-block"><span class="code-lang">bash</span><pre><code class="language-bash"># 1. 一键运行教学演示（约 1~2 秒，含 &quot;ab&quot;/&quot;aa&quot; 手工追踪 + names.txt 对比）
+uv run python 02-makemore/01-bigram/lab01_bigram.py
+
+# 2. 运行完整实验并保存 artifacts/metrics.json
+uv run python 02-makemore/01-bigram/run_lab01.py
+
+# 3. 运行全部单元测试验证
+uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py</code></pre></div>
+<p>打开 <a href="lab01_bigram.py">lab01_bigram.py</a>，顺着代码里的 <strong>5 个 <code>【重点环节】</code></strong> 对照本讲精读即可： <code>1/5</code> 词表与计数矩阵 · <code>2/5</code> 平滑与按行归一化 · <code>3/5</code> NLL 与自回归采样 · <code>4/5</code> <code>(X, Y)</code> 与交叉熵 · <code>5/5</code> 梯度下降闭环。</p></div></div></section>
+    </div>
+  </main>
+
+  <footer class="deck-footer deck-only" aria-label="Slide navigation">
+    <button type="button" class="btn" id="prevBtn">← 上一页</button>
+    <span class="counter" id="bottomCounter">1 / 19</span>
+    <button type="button" class="btn" id="nextBtn">下一页 →</button>
+    <span class="deck-hint">键盘 ← / → / Space 翻页</span>
+  </footer>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const outlineItems = Array.from(document.querySelectorAll('.outline-item'));
+  const progressFill = document.getElementById('progressFill');
+  const topCounter = document.getElementById('topCounter');
+  const bottomCounter = document.getElementById('bottomCounter');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const modeToggle = document.getElementById('modeToggle');
+  const outlineToggle = document.getElementById('outlineToggle');
+  const outlineClose = document.getElementById('outlineClose');
+  const outlineDrawer = document.getElementById('outlineDrawer');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+  const total = slides.length;
+  let current = 0;
+  let mode = 'deck';
+
+  function loadSavedMode() {
+    try {
+      const saved = localStorage.getItem('makemore_slides_mode');
+      if (saved === 'scroll' || saved === 'deck') return saved;
+    } catch (_) {}
+    return 'deck';
+  }
+
+  function saveMode(nextMode) {
+    try {
+      localStorage.setItem('makemore_slides_mode', nextMode);
+    } catch (_) {}
+  }
+
+  function setDrawer(open) {
+    outlineDrawer.classList.toggle('is-open', open);
+    drawerBackdrop.classList.toggle('is-open', open);
+    outlineToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateUI() {
+    slides.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    outlineItems.forEach((el, idx) => el.classList.toggle('is-active', idx === current));
+    const label = (current + 1) + ' / ' + total;
+    topCounter.textContent = label;
+    bottomCounter.textContent = label;
+    prevBtn.disabled = current <= 0;
+    nextBtn.disabled = current >= total - 1;
+    if (mode === 'deck') {
+      const pct = total > 1 ? ((current + 1) / total) * 100 : 100;
+      progressFill.style.width = pct.toFixed(2) + '%';
+    }
+  }
+
+  function goTo(index, updateHash) {
+    const clamped = Math.max(0, Math.min(total - 1, index));
+    current = clamped;
+    updateUI();
+    if (mode === 'scroll') {
+      slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    if (updateHash !== false) {
+      history.replaceState(null, '', '#slide-' + (current + 1));
+    }
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    root.setAttribute('data-mode', mode);
+    modeToggle.textContent = mode === 'deck' ? '切换为讲义滚动模式' : '切换为幻灯片模式';
+    saveMode(mode);
+    updateUI();
+    if (mode === 'scroll') {
+      updateScrollProgress();
+      requestAnimationFrame(() => {
+        slides[current].scrollIntoView({ behavior: 'instant', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
+
+  function updateScrollProgress() {
+    if (mode !== 'scroll') return;
+    const doc = document.documentElement;
+    const scrollable = doc.scrollHeight - window.innerHeight;
+    const pct = scrollable > 0 ? Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)) : 100;
+    progressFill.style.width = pct.toFixed(2) + '%';
+  }
+
+  function jumpToHash(rawHash) {
+    if (!rawHash || rawHash === '#') return false;
+    const id = decodeURIComponent(rawHash.slice(1));
+    const slideMatch = /^slide-(\d+)$/.exec(id);
+    if (slideMatch) {
+      goTo(parseInt(slideMatch[1], 10) - 1, false);
+      return true;
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const parentSlide = target.closest('.slide');
+      if (parentSlide) {
+        const idx = parseInt(parentSlide.dataset.index || '0', 10);
+        goTo(idx, false);
+        if (mode === 'scroll') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  prevBtn.addEventListener('click', () => goTo(current - 1));
+  nextBtn.addEventListener('click', () => goTo(current + 1));
+  modeToggle.addEventListener('click', () => setMode(mode === 'deck' ? 'scroll' : 'deck'));
+  outlineToggle.addEventListener('click', () => setDrawer(!outlineDrawer.classList.contains('is-open')));
+  outlineClose.addEventListener('click', () => setDrawer(false));
+  drawerBackdrop.addEventListener('click', () => setDrawer(false));
+
+  outlineItems.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.dataset.slide || '0', 10);
+      setDrawer(false);
+      goTo(idx);
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (jumpToHash(href)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = (event.target && event.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (event.key === 'Escape') {
+      setDrawer(false);
+      return;
+    }
+    if (mode !== 'deck') return;
+
+    if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+      event.preventDefault();
+      goTo(current + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      goTo(current - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goTo(total - 1);
+    }
+  });
+
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  window.addEventListener('hashchange', () => jumpToHash(window.location.hash));
+
+  setMode(loadSavedMode());
+  jumpToHash(window.location.hash);
+})();
+</script>
+</body>
+</html>

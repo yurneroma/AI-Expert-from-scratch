@@ -1,267 +1,324 @@
 ---
-title: "BatchNorm 自学讲义"
-subtitle: "先跑通 train/eval，再理解归一化为什么有用"
+title: "从零手写 Batch Normalization：让深层神经网络稳如泰山"
+subtitle: "理解批归一化的公式、train/eval 陷阱、2-D/3-D 统计轴与深层 MLP 组装"
+course: "02 · Makemore 从零构建语言模型"
+lecture: "Lecture 04"
 lang: zh-CN
 ---
 
-# 这堂课
+# 今天要解决的核心问题
 
-本课实现一个支持 `(B, C)` 和 `(B, T, C)` 的 BatchNorm，并把它插入 MLP。最重要的不是背公式，而是分清：**当前 batch 的统计量、保存下来的 running 统计量、可学习的 scale/offset。**
+上一讲我们用 **Kaiming 初始化** 救活了单隐藏层 MLP，让第 0 步的激活分布饱满健康。
 
-| 阶段 | 要做什么 | 完成标志 |
-|---|---|---|
-| [第一阶段：直觉](#intuition) | 看懂特征归一化和 train/eval 差别 | 能说出同一个样本为何随 batch 改变 |
-| [第二阶段：实现](#implementation) | 完成 TODO 1–4 | 构造、training、eval、梯度和 MLP checks 通过 |
-| [第三阶段：训练对照](#training) | 比较有/无 BN 的初始化实验 | 能用 loss 与激活分布描述差别 |
-| [第四阶段：公式与解释](#derivations) | 实验后选读 | 能解释 gamma/beta、bias 冗余和统计约定 |
+但一旦把网络堆深（比如 4 层、8 层甚至几十层），仅仅靠“出生时摆好姿势”就越来越力不从心了。
 
-# 第一阶段 · 先看懂 BatchNorm 在管什么 {#intuition}
+这节课我们只死磕一个核心问题：
 
-## 1. 它整理的是每个特征的分布
+> **能不能在每一层内部直接装一个“自动稳压器”，无论前面传来多大或多小的数字、无论训练跑了多少步，都把分布稳稳拉回健康区？**
 
-Lab 03 看到：预激活过大可能让 tanh 饱和，过小又可能让信号消失。BatchNorm 在每个训练 step 中，对当前 batch 的每个特征分别测量均值和方差，再把它们拉回到相近尺度。
+今天分四幕走完：
+1. **痛点与直觉**：为什么 Kaiming 在深层网络会失守？手算一个 `(4, 2)` 微型批归一化。
+2. **完整公式与细节**：为什么必须有 `γ / β`？为什么前面的 `Linear` 要写 `bias=False`？
+3. **头号陷阱与扩展**：`B=1` 推理崩溃、`train()/eval()` 与 EMA、以及 3-D `(B, T, C)` 统计轴。
+4. **深层实战与展望**：4 层深 MLP 生死对照、Batch Coupling 副作用与 Transformer 的 LayerNorm。
 
-对二维输入 `(B, C)`：跨 batch 统计，每个特征各有一个均值和方差。
+---
 
-对三维输入 `(B, T, C)`：跨 batch 和 time 统计，最后一维 `C` 仍是要保留的特征。
+# 痛点：为什么 Kaiming 初始化在深层网络里依然会“跑偏”？
 
-所以它不是“把整个张量变成一个均值和一个方差”，也不是对特征维 `C` 求平均。
+Kaiming 初始化像是在起跑线上帮每位运动员摆好了完美姿势，但它只能管住 **Step 0（训练开始前的一瞬间）**。
 
-## 2. 归一化之后为什么还要 gamma 和 beta
-
-强制每个特征均值 0、方差 1，可能正好不是网络想要的表示。每个特征因此还有可学习的：
-
-- `gamma`：决定归一化后的缩放。
-- `beta`：决定归一化后的偏移。
-
-网络可以学习新的尺度和中心，也可以近似撤销归一化。它们与 running statistics 是不同状态：前者通过梯度学习，后者通过训练过程中的统计更新得到。
-
-## 3. 为什么训练和推理必须走两条路
-
-训练时，一个样本的输出会受到同 batch 其他样本影响，因为均值和方差由整个 batch 算出。
-
-推理时不能这样：同一个名字不应该因为碰巧和哪些名字同批而得到不同结果。因此 eval 使用训练期间保存的 running mean/variance，不再读取当前 batch。
+网络一旦变深，两个现实问题立刻冒头：
+1. **复利放大效应**：哪怕每一层的标准差只比理想值飘大了 `1.15` 倍，连续穿过 15 层后就会变成 **`1.15¹⁵ ≈ 8.14` 倍**，深层神经元瞬间拍死在 `tanh` 饱和区！
+2. **训练中分布漂移**：每走一步梯度下降，浅层权重都在变，导致后面每一层收到的输入分布也在不断挪位，原本精心算好的初始化很快失效。
 
 ```text
-train：当前 batch 统计量 -> 归一化；同时更新 running 统计量
-eval： running 统计量  -> 归一化；不更新 running 统计量
+Layer 1 (std=1.0) ──► Layer 2 (std=1.2) ──► Layer 3 (std=1.6) ──► Layer 4 (std=2.8, 大片饱和!)
 ```
 
-调用 `eval()` 改变的是这个行为，不会自动冻结 gamma/beta。
+> **核心思路反转**：与其每次改网络深度、换激活函数都提心吊胆地手调初始化，不如**把“拉回均值 0、方差 1”直接写成一个可微分的神经网络层**！
 
-# 第二阶段 · 按状态与 shape 实现 {#implementation}
+---
 
-## TODO 1 · 注册四类状态：`BatchNorm1d.__init__`
+# 破局直觉：每门课都换算成“标准分”
 
-对 `num_features=C`：
+生活中你早就见过这个想法：
 
-| 名称 | Shape | 类型 | 初始值 |
-|---|---|---|---|
-| `gamma` | `(C,)` | `nn.Parameter` | 1 |
-| `beta` | `(C,)` | `nn.Parameter` | 0 |
-| `running_mean` | `(C,)` | buffer | 0 |
-| `running_var` | `(C,)` | buffer | 1 |
+- 数学考试满分 150，全班平均 110 分、标准差 20；
+- 英语考试满分 100，全班平均 75 分、标准差 5。
 
-还要保存 `eps` 和 `momentum`。running statistics 要注册为 buffer，随 `state_dict` 保存，但不通过梯度训练。
+怎么把完全不同量纲的两门课放到同一把尺子上？**每门课各自减去全班平均分，再除以全班标准差！**
 
-运行：
+把它搬进神经网络的隐藏层，就得到 **批归一化（Batch Normalization）** 的核心直觉：
+- 把一个 mini-batch 里的所有样本看作“全班同学”；
+- 把每个隐藏神经元（特征通道）看作“一门考试科目”；
+- **每门科目独立减均值、除标准差**，送进 `tanh` 之前永远是干干净净的标准分布！
+
+---
+
+# 先手算一个微型例子：`(B=4, C=2)` 怎么按通道归一化？
+
+先别背公式，直接拿 4 个样本 × 2 个特征通道的简单整数手算一遍：
+
+```text
+          通道 0    通道 1
+样本 0: [  1.0 ,    2.0  ]
+样本 1: [  3.0 ,    6.0  ]
+样本 2: [  5.0 ,   10.0  ]
+样本 3: [  7.0 ,   14.0  ]
+          ────      ────
+          沿竖直方向（dim=0，跨 4 个样本）对每个通道独立算均值和方差！
+```
+
+| 手算步骤 | 通道 0 (`[1, 3, 5, 7]`) | 通道 1 (`[2, 6, 10, 14]`) |
+| :--- | :---: | :---: |
+| 1. 算均值 `μ_B` | `(1+3+5+7) / 4 = 4.0` | `(2+6+10+14) / 4 = 8.0` |
+| 2. 算总体方差 `σ_B²` | `((-3)²+(-1)²+1²+3²) / 4 = 5.0` | `((-6)²+(-2)²+2²+6²) / 4 = 20.0` |
+| 3. 算标准差 `σ_B` | `√5 ≈ 2.236` | `√20 ≈ 4.472` |
+| 4. 减均值再除标准差 `x̂` | **`[-1.34, -0.45, +0.45, +1.34]`** | **`[-1.34, -0.45, +0.45, +1.34]`** |
+
+**看出来了吗？** 通道 1 原本的数值比通道 0 大整整一倍，算完之后两个通道都稳稳变成了**均值 `0.0`、总体方差 `1.0`**！
+
+---
+
+# 从手算提炼公式：Batch Normalization 的前 3 步
+
+把刚才手算的 4 行表格写成通用公式（对每个特征通道 `c` 独立计算）：
+
+```text
+① 批次均值:      μ_B  = (1 / N) · Σ x_i
+② 批次总体方差:   σ_B² = (1 / N) · Σ (x_i - μ_B)²      (PyTorch: unbiased=False)
+③ 标准化:        x̂_i  = (x_i - μ_B) / √(σ_B² + ε)     (ε = 1e-5 防止除以 0)
+```
+
+两个看似不起眼、实则关键的细节：
+- **为什么分母要加 `ε = 1e-5`？** 万一某个 batch 里所有样本在这个通道上恰好相等，方差 `σ_B² = 0`，不加 `ε` 就会立刻除以零变成 `NaN`！
+- **为什么方差用总体方差 `unbiased=False`（除以 `N`）？** 这样标准化出来的输出，总体方差精确贴近 `1.0`，而且反向传播推导最简洁。
+
+---
+
+# 灵魂第 4 步：为什么标准化之后还要乘 `γ`、加 `β`？
+
+小白必问：“好不容易把数据整理成均值 `0`、方差 `1` 了，为什么还要多此一举做 `y = γ · x̂ + β`？”
+
+想一想 `tanh` 的曲线形状：
+- 在 `[-0.5, +0.5]` 附近，`tanh` 几乎是一条直线；
+- 如果你强行把每一层输出**永远锁死**在均值 `0`、方差 `1`，某些神经元明明需要整体右移或放大到弯曲区才能区分特征，却被你硬按回了原点！
+
+引入两个**可学习参数**——缩放 `γ`（初始全 `1`）与平移 `β`（初始全 `0`）：
+- **训练刚起步时**：`γ = 1, β = 0`，稳稳保底标准正态分布，绝不饱和；
+- **训练深入后**：如果梯度觉得某个通道确实需要均值 `0.8`、标准差 `2.0`，优化器可以自由学会 `β = 0.8, γ = 2.0`，甚至完美“撤销”归一化！
+
+> **一句话记住第 4 步**：标准化负责**保底稳定**，`γ` 和 `β` 负责**恢复表达上限**。
+
+---
+
+# 经典细节：为什么 `Linear` 后接 BN 要写 `bias=False`？
+
+在 `BatchNormMLP` 里，每个隐藏块都写成这样：
+
+```python
+nn.Sequential(
+    nn.Linear(in_dim, hidden_dim, bias=False),  # 刻意关掉 bias！
+    BatchNorm1d(hidden_dim),
+    nn.Tanh(),
+)
+```
+
+用两行中学代数拆穿为什么 `Linear` 的 `bias` 是彻底多余的（设 `z = Wx + b`）：
+
+```text
+z - mean(z)  =  (Wx + b) - mean(Wx + b)
+             =  (Wx + b) - (mean(Wx) + b)
+             =  Wx - mean(Wx)
+```
+
+常数偏置 `b` 在减均值那一步**被精确抵消得一干二净**！
+- 如果硬留着 `bias=True`，它的梯度恒等于 `0`，纯属白占参数和算力；
+- 真正的偏移职责，已经由紧随其后的 `BatchNorm1d` 里的可学习参数 **`beta`** 接管了。
+
+---
+
+# 头号陷阱现场：模型上线只来 1 条样本（`B=1`）会发生什么？
+
+BatchNorm 是深度学习里最容易踩雷的层，**排名第一的线上事故就是推理时忘了切 `model.eval()`！**
+
+亲自走一遍 `B = 1`（单个用户请求，输入 `x = [3.0, 2.0]`）在 `train()` 模式下的下场：
+
+```text
+输入单条样本:       x    = [3.0, 2.0]
+① 算当前批次均值:   μ_B  = [3.0, 2.0]         ◀── 全班只有 1 个人，平均分就是他自己！
+② 减去批次均值:     x-μ  = [0.0, 0.0]         ◀── 样本特征瞬间被清零！
+③ 标准化输出:       x̂    = [0.0, 0.0]
+④ 最终输出:         y    = γ · 0 + β = β      ◀── 不管输入是谁，输出全是同一个常量！
+```
+
+> **惊人后果**：只要 `B = 1` 且停留在 `train()` 模式，不管你输入的是 `"emma"` 还是 `"zzzz"`，模型输出都一模一样——所有输入信息在第一层 BN 就被彻底抹平了！
+
+---
+
+# 解法：训练时顺手记下“全班历史平均分”（EMA）
+
+推理时每次只来 1 个样本，没法现场凑一个 batch 算均值和方差。怎么办？
+
+**答案：在训练阶段顺手把整个训练集的均值和方差记下来！**
+
+这就是 `running_mean`（初始全 `0`）和 `running_var`（初始全 `1`）。每来一个新 batch，用 **指数移动平均（EMA，默认 `momentum = 0.1`）** 温柔更新：
+
+```text
+running_mean  ←  0.9 × running_mean  +  0.1 × batch_mean
+running_var   ←  0.9 × running_var   +  0.1 × batch_var
+```
+
+拿一个极简数字看 2 步平滑过程（假设真实全班均值一直是 `4.0`）：
+- **初始**：`running_mean = 0.0`
+- **第 1 步**：`0.9 × 0.0 + 0.1 × 4.0 = 0.40`
+- **第 2 步**：`0.9 × 0.40 + 0.1 × 4.0 = 0.76` → 几十步后稳稳收敛到 `4.0`！
+
+---
+
+# 双模式切换：`train()` 与 `eval()` 到底改了什么？
+
+在 PyTorch 里调用 `model.train()` 或 `model.eval()`，本质上就是在翻转每个模块里的布尔开关 **`self.training`**：
+
+| 维度 | 训练模式 `model.train()` | 推理模式 `model.eval()` |
+| :--- | :--- | :--- |
+| `self.training` | `True` | `False` |
+| 归一化用的均值/方差 | **当前 batch 现算的** `mean / var` | **缓冲区里存好的** `running_mean / running_var` |
+| 是否更新缓冲区 | **是**（在 `torch.no_grad()` 下 EMA 更新） | **否**（严格只读，绝不修改！） |
+| 单样本 `B = 1` 表现 | 信号归零崩溃 | **完全正常，输出确定可复现** |
+
+> **养成肌肉记忆**：只要进入验证（dev）、测试（test）或采样生成阶段，**第一行立刻写 `model.eval()`**；回到训练循环时切回 `model.train()`。
+
+---
+
+# 从 2-D 推广到 3-D：序列张量 `(B, T, C)` 沿哪几维归约？
+
+在 MLP 里，隐藏层张量是 2-D 的 `(B, C)`；到了后续的 WaveNet 等序列模型，每个时间步都有独立特征，张量变成了 3-D 的 **`(B, T, C)`**（批大小 × 时间步 × 通道数）。
+
+不管输入是 2-D 还是 3-D，规则高度统一：**永远保留最后一个特征通道维 `C`，把前面的维度全部合并起来求统计量！**
+
+```text
+2-D 输入 (B, C)       ──► 沿 dim = 0       归约 ──► 统计量形状 (1, C)     (每个通道统计 B 个数)
+3-D 输入 (B, T, C)    ──► 沿 dim = (0, 1)  归约 ──► 统计量形状 (1, 1, C)  (每个通道统计 B×T 个数)
+其他维度 (1-D / 4-D)  ──► 立即抛 ValueError("... rank ...")，绝不静默算错！
+```
+
+因为用了 `keepdim=True`，`(1, C)` 和 `(1, 1, C)` 都能直接和原输入广播相减，代码极其干净。
+
+---
+
+# 搭出深层 `BatchNormMLP`：完整张量形状全景表
+
+在 `lab04_batchnorm.py` 中，我们用显式模块列表堆出任意深度的 `BatchNormMLP`（以 `B=64, T=3, E=10, hidden=[128,128,128,128], V=27` 为例）：
+
+| 模块 | 输入形状 | 输出形状 | 关键说明 |
+| :--- | :---: | :---: | :--- |
+| `self.embedding` | `(64, 3)` | `(64, 3, 10)` | 字符门牌号查表变 10 维向量 |
+| `reshape(B, -1)` | `(64, 3, 10)` | `(64, 30)` | 拼接上下文，**严格保留 Batch 维 `B`** |
+| `Block 1: Linear(bias=False)` | `(64, 30)` | `(64, 128)` | 省掉会被抵消的冗余 bias |
+| `Block 1: BatchNorm1d(128)` | `(64, 128)` | `(64, 128)` | 自动稳压，拉回健康分布 |
+| `Block 1: Tanh()` | `(64, 128)` | `(64, 128)` | 非线性激活，几乎零饱和 |
+| `Block 2 ~ 4` | `(64, 128)` | `(64, 128)` | 重复 `Linear → BN → Tanh` |
+| `self.head` | `(64, 128)` | `(64, 27)` | 输出词表 logits（有 bias，不接 BN） |
+
+---
+
+# 现场对照实验（上）：4 层深 MLP 在糟糕初始化下的生与死
+
+为了亲眼验证 BatchNorm 的威力，`lab04_batchnorm.py` 故意用极糟糕的大权重（**`std = 2.0`**）初始化一个 4 层深 MLP，跑 40 步 SGD（完全相同的数据与种子）：
+
+| 模型配置 | 4 层初始 `tanh` 饱和率（`abs(h) > 0.97`） | 40 步 Loss 变化 | 发生了什么 |
+| :--- | :---: | :---: | :--- |
+| **无 BatchNorm (`_PlainMLP`)** | **`L1:85.3%, L2:92.3%, L3:92.2%, L4:91.9%`** | `43.19 → 32.59` | 四层全线饱和，梯度层层截断 |
+| **有 BatchNorm (`BatchNormMLP`)** | **`L1: 3.6%, L2: 3.4%, L3: 3.3%, L4: 3.1%`** | **`27.11 → 0.03`** | 每层强行稳压，彻底免疫糟糕初始化 |
+
+不需要任何精巧的初始化公式，光是加上 4 个 `BatchNorm1d`，就把一座 92% 瘫痪的深层网络瞬间救活！
+
+---
+
+# 现场对照实验（下）：亲眼目睹 `B=1` 的 `train()` 灾难
+
+紧接着在 `lab04_batchnorm.py` 的演示二中，我们把刚才训好的 `BatchNormMLP` 拿出来，喂给它**两条完全不同的单样本**（`single_a` 和 `single_b`，形状都是 `(1, 3)`）：
+
+```text
+模式        输入两条不同单样本，输出 logits 的最大绝对差
+──────────  ─────────────────────────────────────────────────────────────
+train()     0.000000   ◀── 特征被减去自身均值，两条样本输出完全一模一样！
+eval()     45.933491   ◀── 使用 running 统计量，样本间差异被完整保留！
+```
+
+这个 2 秒就能复现的小实验，比背十遍文档都更能让你牢记：**推理前一定要调用 `model.eval()`！**
+
+---
+
+# BatchNorm 的隐藏副作用：批次耦合（Batch Coupling）
+
+BatchNorm 威力巨大，但它也悄悄带来了一个微妙的副作用：**同一条样本的预测结果，在训练时居然取决于“和谁分在同一个 batch”！**
+
+- 把样本 A 和 63 个偏大的样本凑成一批 → 算出的 `μ_B` 偏大 → 样本 A 被往下压；
+- 把样本 A 和 63 个偏小的样本凑成一批 → 算出的 `μ_B` 偏小 → 样本 A 被往上抬。
+
+**这是一把双刃剑**：
+- **意外好处**：批次统计量的轻微抖动相当于给激活加了随机噪声，带来一定的**正则化抗过拟合**效果；
+- **工程痛点**：批大小很小时（如 `B = 2`）噪声太大导致训崩；多卡分布式训练要跨卡同步统计量；变长文本带 padding 时统计量被污染。
+
+---
+
+# 展望未来：为什么 Transformer 改用了 LayerNorm？
+
+为了彻底摆脱“批次耦合”和 `train()/eval()` 缓冲区烦恼，现代大语言模型（GPT / Transformer）普遍转向了 **LayerNorm / RMSNorm**：
+
+```text
+BatchNorm (竖着算：跨样本、按通道)            LayerNorm (横着算：单样本内部、跨通道)
+  样本 0: [ x  x  x  x ]                       样本 0: [ ────────── ]  独立归一化
+  样本 1: [ x  x  x  x ]                       样本 1: [ ────────── ]  独立归一化
+  样本 2: [ x  x  x  x ]                       样本 2: [ ────────── ]  独立归一化
+            ▲  ▲  ▲  ▲
+          同批样本互相耦合！                         样本之间零耦合，不需要 running 统计！
+```
+
+- **BatchNorm**：在视觉 CNN 和固定长度小模型中依然强悍；
+- **LayerNorm**：每条样本自己归一化自己，`B = 1` 和 `B = 1024` 的数学计算**完全一致**，成为大语言模型的绝对主流！
+
+---
+
+# 工程避坑：手写 PyTorch `BatchNorm1d` 最容易踩的 3 个坑
+
+概念全部打通后，把写 `lab04_batchnorm.py` 时最容易踩的 3 个 PyTorch 坑集中避雷：
+
+**坑 1：把 `running_mean` 写成普通属性 `self.running_mean = torch.zeros(C)`**
+
+| 状态张量 | 注册方式 | 要梯度？ | 随 `state_dict` 保存 & `.to(device)` 迁移？ |
+| :--- | :--- | :---: | :---: |
+| `gamma`, `beta` | `nn.Parameter(...)` | **是** | 是 |
+| `running_mean`, `running_var` | **`self.register_buffer(...)`** | **否** | **是**（普通属性不会！） |
+
+**坑 2：更新 `running_mean / running_var` 时忘了包 `with torch.no_grad():`**
+- 缓冲区不参与梯度下降；如果漏掉 `no_grad()`，PyTorch 会把历史每个 batch 的计算图串成一条无限增长的链，很快显存爆炸或报错。
+
+**坑 3：`BatchNormMLP.forward` 展平词向量时误伤了 Batch 维**
+- 写 `embedded.reshape(inputs.shape[0], -1)`，保证 `(B, T, E) → (B, T*E)`；哪怕 `B = 1` 也必须保住第 0 维！
+
+---
+
+# 本课核心收获、下课预告与 Lab 04 导览
+
+**本课 4 条带走的核心直觉**：
+1. **自动稳压器**：BatchNorm 按通道跨 batch 标准化为均值 `0`、方差 `1`，再用可学习 `γ / β` 恢复表达自由。
+2. **前置 `Linear` 必关 bias**：线性层的 `b` 会被 BN 减均值精确抵消，平移由 BN 的 `beta` 接管。
+3. **死守 `train()` vs `eval()`**：训练用 batch 统计并 `no_grad()` 更新 EMA 缓冲区；推理必须切 `eval()`，否则 `B = 1` 特征归零。
+4. **看清局限走向未来**：BatchNorm 的批次耦合正是现代 Transformer 改用 LayerNorm / RMSNorm 的直接动因。
+
+> **下课预告（Lecture 05 · 手写反向传播）**：
+> 到目前为止，我们一直靠 `loss.backward()` 帮我们自动算梯度——包括今天刚写的 BatchNorm！下一讲我们彻底掀开 `backward()` 的黑盒，**一行一行手写 Cross-Entropy、Linear、Tanh、BatchNorm 和 Embedding 的反向传播**，亲手验证到 `1e-17` 精度！
 
 ```bash
-uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py -k construct
-```
+# 一键运行 4 层深 MLP「无 BN vs 有 BN」对比 + 单样本 train()/eval() 陷阱演示
+uv run python 02-makemore/04-batchnorm/lab04_batchnorm.py
 
-## TODO 2 · 实现两条 forward 路径：`BatchNorm1d.forward`
-
-### 先确定统计轴
-
-```text
-输入 (B, C)：   dim=(0,)
-输入 (B, T, C)：dim=(0, 1)
-```
-
-使用 `keepdim=True`，统计量就能广播回原输入。不要对最后一维 `C` 归约。
-
-### training 路径
-
-实现顺序：
-
-```text
-batch_mean = 当前 batch 的均值
-batch_var  = 当前 batch 的总体方差（unbiased=False）
-x_hat      = (x - batch_mean) / sqrt(batch_var + eps)
-y          = gamma * x_hat + beta
-```
-
-同时在 `torch.no_grad()` 中更新 running statistics：
-
-```text
-running = (1 - momentum) * running + momentum * batch_stat
-```
-
-本 Lab 使用这个 momentum 约定，代码和测试必须一致。running 更新不能进入 autograd 图。
-
-### eval 路径
-
-```text
-x_hat = (x - running_mean) / sqrt(running_var + eps)
-y     = gamma * x_hat + beta
-```
-
-不重新读取 batch 统计量，也不更新 running 状态。
-
-运行：
-
-```bash
-uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py -k training
-uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py -k eval
-uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py -k 'gradient or three_dimensional'
-```
-
-检查顺序建议：先看二维训练输出是否每个特征均值 0、总体方差 1，再看 eval 是否完全不改 running 状态，最后看三维广播。
-
-## TODO 3 · 组装深层 MLP：`BatchNormMLP.__init__`
-
-网络结构：
-
-```text
-Embedding
--> 重复若干 Linear(no bias) -> BatchNorm1d -> Tanh
--> 最终 Linear head
--> logits
-```
-
-第一个 Linear 的输入宽度是 `block_size * embedding_dim`；后续层的输入宽度来自上一层 `hidden_dims`。所有模块要注册到 `nn.Module` 容器中，否则参数不会进入 `model.parameters()`。
-
-隐藏 Linear 在紧接 BN 时通常省略 bias，后面的 `beta` 已能提供偏移。最终 logits 层不接 BN，因为 cross entropy 需要不受限制的类别分数。
-
-运行：
-
-```bash
-uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py -k mlp
-```
-
-## TODO 4 · 组合 forward：`BatchNormMLP.forward`
-
-shape 主线：
-
-```text
-inputs  (B, T)
-emb     (B, T, E)
-embcat  (B, T*E)
-blocks  (B, H_last)
-logits  (B, V)
-```
-
-保留 batch 维，依次调用已注册的 embedding、blocks 和 head。用一个 batch 做 `logits.sum().backward()`，确认所有参数都有梯度。
-
-运行：
-
-```bash
+# 运行全部单元测试（构造、训练统计、eval 冻结、梯度、3-D、MLP、非法 rank）
 uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py
 ```
 
-# 第三阶段 · 训练对照：计算做了什么，不等于证明了为什么有用 {#training}
-
-用相同 seed、数据、batch size、网络结构和训练步数比较：
-
-1. controlled initialization，无 BN。
-2. deliberately poor initialization，无 BN。
-3. deliberately poor initialization，有 BN。
-
-记录：
-
-- train/dev NLL；
-- 各层激活分布和 tanh 饱和比例；
-- 梯度与 update/data ratio；
-- 不同 batch size 下的敏感性。
-
-先在 `notes.md` 写预测。特别区分两种说法：
-
-- **可直接从计算确认**：training 输出使用 batch 统计，eval 使用 running 统计；归一化后由 gamma/beta 做仿射变换。
-- **需要实验或额外证据**：BN 是否让这组初始化训练更稳定、dev 是否改善、batch 变小是否带来更大统计噪声。
-
-BatchNorm 原论文对机制的解释有历史意义，但“为什么有效”仍有后续讨论，不要把论文动机当作本实验已经证明的结论。
-
-## 常见失败
-
-| 现象 | 先查什么 |
-|---|---|
-| 每个特征没有均值 0、方差 1 | 是否沿错误维度归约，或误用 sample variance |
-| eval 输出随 batch 改变 | 是否仍在读取当前 batch 统计 |
-| eval 后 running 状态变化 | 更新是否只放在 training 分支 |
-| running statistics 出现在梯度里 | 更新是否包在 `no_grad()` |
-| 三维输入广播报错 | 统计是否 `keepdim=True`，gamma/beta 是否对齐最后维 |
-| 深层 MLP 部分参数没梯度 | 模块是否注册，forward 是否漏用某个 block |
-
-# 第四阶段 · 公式与解释（实验后选读） {#derivations}
-
-## 1. 单个特征的归一化与仿射
-
-对特征 $c$，训练 batch 中所有参与统计的值写成 $x_{c,n}$：
-
-$$
-\mu_c=\frac1N\sum_nx_{c,n},
-\qquad
-\sigma_c^2=\frac1N\sum_n(x_{c,n}-\mu_c)^2.
-$$
-
-然后：
-
-$$
-\widehat x_{c,n}
-=\frac{x_{c,n}-\mu_c}{\sqrt{\sigma_c^2+\varepsilon}},
-\qquad
-y_{c,n}=\gamma_c\widehat x_{c,n}+\beta_c.
-$$
-
-`eps` 防止除零并改善数值稳定性。二维时 $N=B$，三维时 $N=B\,T$。
-
-## 2. gamma/beta 为什么可以近似撤销归一化
-
-若忽略 `eps`，选择：
-
-$$
-\gamma_c=\sigma_c,
-\qquad
-\beta_c=\mu_c,
-$$
-
-则 $y_{c,n}\approx x_{c,n}$。这不表示网络总会撤销 BN，只表示归一化没有永久剥夺模型选择其他尺度和偏移的能力。
-
-## 3. 为什么前置 Linear 的 bias 通常冗余
-
-设：
-
-$$
-h=xW+b.
-$$
-
-对 batch 均值做减法时，常量 $b$ 也出现在均值里：
-
-$$
-h-\operatorname{mean}(h)
-=xW-\operatorname{mean}(xW).
-$$
-
-因此 BN 前的 bias 在中心化时被消去，BN 后的 `beta` 再提供可学习偏移。这是“通常冗余”的结构原因，不是任何网络里都禁止 bias 的绝对规则。
-
-## 4. batch variance 与 running variance 是不同约定
-
-训练归一化使用当前 batch 的总体方差 `unbiased=False`。不同库对 running variance 是否使用无偏校正可能有不同选择。
-
-本 Lab 的目标是按 scaffold 和公开检查保持内部一致，不要把其他库的校正公式混进来。报告结果时写清约定，比只写“用了 BN”更可复现。
-
-## 自测
-
-1. 对 `(B,T,C)`，mean/variance 在哪些轴统计，`keepdim=True` 后 shape 是什么？
-2. 为什么同一样本在两个 training batch 中可能有不同输出？
-3. 推理时必须保存哪四个 per-feature 张量？
-4. `model.eval()` 改变了什么，没有改变什么？
-5. 为什么 BN 不是只在整个数据集开始前做一次标准化？
-
-## 阅读
-
-- [Ioffe & Szegedy, Batch Normalization (2015)](https://arxiv.org/abs/1502.03167)
-- [PyTorch BatchNorm1d 文档](https://pytorch.org/docs/stable/generated/torch.nn.BatchNorm1d.html)
-
-先完成 train/eval 实现，再用文档核对参数、buffer 和方差约定。
+打开 [lab04_batchnorm.py](lab04_batchnorm.py)，顺着代码里的 **4 个 `【重点环节】`** 对照本讲精读即可。

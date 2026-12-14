@@ -1,74 +1,33 @@
-# Lab 01 - Bigram Language Models
+# Lecture 01 · Bigram 语言模型
 
-## Objective
+从零实现两个“只看当前 1 个字符，预测下一个字符”的字符级语言模型：
 
-从零实现两个只看前一个字符的语言模型：
+1. **计数 Bigram**：统计 `(V, V)` 转移次数，加拉普拉斯平滑并按行归一化。
+2. **单层神经 Bigram**：用 `(V, V)` 可学习权重 `W`、`F.cross_entropy` 与梯度下降，学出同一张条件概率表 `P(next_char | current_char)`。
 
-1. 基于计数和平滑的 bigram 模型。
-2. 基于 one-hot 输入和单层权重矩阵的神经网络 bigram 模型。
+## 学习资料
 
-两者应学习同一个条件分布 `P(next_char | current_char)`。
+- 课程讲义：[slides.md](slides.md)（14 页，面向零基础，从 `"ab"` 手算走到真实 `names.txt`）
+- 可运行代码：[lab01_bigram.py](lab01_bigram.py)（完整实现，按 `【重点环节 1/5】` 至 `【重点环节 5/5】` 标注）
+- 个人笔记：[notes.md](notes.md)
 
-## Before Coding
-
-第一次学习**不需要通读讲义，更不需要先读懂公式**。打开 [Bigram 自学讲义](self-study.md)（[浏览器阅读版](self-study.html)），按下面的顺序边读边做：
-
-1. 只读[第一阶段：直觉](self-study.md#intuition)，理解“看当前字符，预测下一个字符”和边界 `.`。
-2. 进入[第二阶段：计数模型](self-study.md#count-model)，每读完一小节就完成对应 TODO 1–5，并运行下方分阶段检查。
-3. 进入[第三阶段：神经模型与训练](self-study.md#neural-model)，完成 TODO 6–7，确认 loss 下降后跑完整实验。
-4. 代码和训练完成后，再按兴趣阅读[第四阶段：公式推导](self-study.md#derivations)。这部分不是开始写代码的前置条件。
-
-在 `notes.md` 分阶段记录：第一阶段解释边界和 bigram 的局限；计数阶段预测 uniform NLL、解释 smoothing；神经阶段记录权重矩阵的行列语义。不要等所有公式都看懂才动手。
-
-## Student File
-
-`lab01_bigram.py`
-
-按 TODO 1-7 实现：
-
-1. `build_vocab`
-2. `build_bigram_counts`
-3. `counts_to_probabilities`
-4. `average_nll`
-5. `sample_bigram`
-6. `build_bigram_dataset`
-7. `neural_bigram_loss` 和 `train_neural_bigram`
-
-## Staged Checks
+## 一键运行
 
 ```bash
-uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py -k vocab
-uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py -k 'counts or probabilities'
-uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py -k 'nll or sample'
-uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py -k 'dataset or neural'
+# 运行教学演示（迷你语料追踪 + 真实 names.txt 计数 vs 神经对比）
+uv run python 02-makemore/01-bigram/lab01_bigram.py
+
+# 运行完整对比实验并输出 artifacts/metrics.json
+uv run python 02-makemore/01-bigram/run_lab01.py
+
+# 运行全部单元测试
 uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py
 ```
 
-## Required Experiment
+## 代码阅读路线（`lab01_bigram.py`）
 
-全部 checks 通过后运行：
-
-```bash
-uv run python 02-makemore/01-bigram/run_lab01.py
-```
-
-结果会保存到 `artifacts/metrics.json`。
-
-在完整 `names.txt` 上比较：
-
-| Model | Train NLL | Generated samples |
-|---|---:|---|
-| Uniform baseline | | |
-| Count bigram, smoothing=0 | | |
-| Count bigram, smoothing=1 | | |
-| Neural bigram | | |
-
-再改变 smoothing `0.1, 1, 10`，记录 NLL 和样本变化。
-
-## Definition of Done
-
-- [ ] 全部 Lab 01 checks 通过。
-- [ ] 计数模型与神经网络模型都能生成字符串。
-- [ ] 能解释 `softmax(W[row])` 为什么对应一行条件概率。
-- [ ] `notes.md` 包含实验表和至少一条失败记录。
-- [ ] commit 中同时包含代码、检查结果和笔记。
+1. **`【重点环节 1/5】`** `build_vocab` & `build_bigram_counts`：固定 `.` 为 0 号边界符，统计 `(V, V)` 计数矩阵。
+2. **`【重点环节 2/5】`** `counts_to_probabilities`：拉普拉斯平滑避免 `log(0) = -inf`，按行归一化。
+3. **`【重点环节 3/5】`** `average_nll` & `sample_bigram`：用平均 NLL 对比均匀基线 `ln(27) ≈ 3.2958`，并用 `multinomial` 自回归生成名字。
+4. **`【重点环节 4/5】`** `build_bigram_dataset` & `neural_bigram_loss`：把计数改写成 `(X, Y)` 监督任务，理解 `W[X]` 与 `F.cross_entropy` + L2 正则。
+5. **`【重点环节 5/5】`** `train_neural_bigram`：体验“清零梯度 → 前向 → 反向 → `no_grad` 更新”的标准训练循环。

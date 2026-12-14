@@ -1,66 +1,30 @@
-# Lab 06 - WaveNet-Style Hierarchical Context Model
+# Lab 06 · WaveNet 层次化上下文模型（Hierarchical Context Model）
 
-选修：依赖 Lab 04 的自定义 BatchNorm，不作为进入 Transformer 的前置条件。
-课程顺序见 [schedule](../schedule.md)。
+本课把扁平 MLP 改造成按二叉树逐层合并相邻字符的层次网络（`8 -> 4 -> 2 -> 1`），用参数共享与逐层扩大的感受野（Receptive Field）高效处理更长上下文，并复用了 Lab 04 支持 3D 输入的自定义 `BatchNorm1d`。
 
-## Objective
+## 配套材料
 
-把一次性展平全部 context 的 MLP，改为分层合并相邻字符的网络。核心不是复制完整音频 WaveNet，而是理解层次 receptive field。
+- **课程讲义**：[slides.md](slides.md)（14 页，含二叉树感受野图解、`FlattenConsecutive` 张量手术、3D BatchNorm 与采样双陷阱）
+- **完整可运行代码**：[lab06_wavenet.py](lab06_wavenet.py)（含 4 个 `【重点环节】` 详细注释、逐层 Shape 追踪与快速训练生成 Demo）
+- **自动测试**：[check_lab06_wavenet.py](check_lab06_wavenet.py)
 
-```text
-8 characters
--> pair adjacent positions: 4 groups
--> pair adjacent groups:     2 groups
--> pair adjacent groups:     1 representation
--> predict next character
-```
+## 快速运行
 
-## Before Coding
-
-按 [自学讲义](slides.md)（[浏览器版](slides.html)）边读边做：
-
-1. 先读[直觉](slides.md#intuition)，手画 8 个字符如何逐层合并。
-2. 进入[实现](slides.md#implementation)，依次完成 flatten、block、model 和采样检查。
-3. 进入[训练与公平比较](slides.md#training)，同时记录参数量、context、dev NLL 和吞吐。
-4. 实验后再看[公式与设计解释](slides.md#derivations)。
-
-先在 `notes.md` 写 shape 和预测；receptive field 与层级数公式不是开始 TODO 的前置条件。
-
-## Student File
-
-`lab06_wavenet.py`
-
-实现：
-
-1. `FlattenConsecutive.forward`
-2. `HierarchicalBlock`
-3. `WaveNetNameModel`
-4. `sample_wavenet`
-
-## Staged Checks
+运行逐层形状追踪、快速训练与名字生成 Demo：
 
 ```bash
-uv run pytest -q 02-makemore/06-wavenet/check_lab06_wavenet.py -k flatten
-uv run pytest -q 02-makemore/06-wavenet/check_lab06_wavenet.py -k block
-uv run pytest -q 02-makemore/06-wavenet/check_lab06_wavenet.py -k model
-uv run pytest -q 02-makemore/06-wavenet/check_lab06_wavenet.py -k sample
+uv run python 02-makemore/06-wavenet/lab06_wavenet.py
+```
+
+运行全部单元测试：
+
+```bash
 uv run pytest -q 02-makemore/06-wavenet/check_lab06_wavenet.py
 ```
 
-## Required Experiments
+## 核心知识点
 
-在尽量接近的参数量下比较：
-
-- flat MLP, block size 8
-- hierarchical model, block size 8, group size 2
-- hierarchical model, block size 16, group size 2
-
-记录参数量、train/dev NLL、每秒训练 step 和固定 seed 样本。
-
-## Definition of Done
-
-- [ ] 全部 Lab 06 checks 通过。
-- [ ] 模型接受 `(B, block_size)` 并输出 `(B, vocab_size)`。
-- [ ] 所有层次 shape 有一张完整表格。
-- [ ] 在 dev set 上与 flat MLP 做公平比较。
-- [ ] 能说明这个模型借用了 WaveNet 的什么思想，以及没有复制什么。
+1. **`FlattenConsecutive(g)`**：把 `(B, T, C)` 精确重排为 `(B, T // g, C * g)`，绝不丢弃批维度。
+2. **`HierarchicalBlock`**：`FlattenConsecutive -> Linear(bias=False) -> BatchNorm1d -> Tanh`，在时间维上共享权重（等价于 1D 卷积）。
+3. **`WaveNetNameModel`**：校验 `block_size == group_size ** L`，堆叠 `L` 层层次块，并用 `x.squeeze(1)`（绝不用 `x.squeeze()`）安全输出 `(B, vocab_size)`。
+4. **`sample_wavenet`**：采样时临时切换 `eval()`、在 `torch.no_grad()` 下使用调用方的 `generator` 自回归生成，并通过 `try...finally` 恢复原始 `train/eval` 模式。

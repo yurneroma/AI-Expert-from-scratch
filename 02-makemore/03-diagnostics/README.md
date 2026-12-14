@@ -1,64 +1,32 @@
-# Lab 03 - Initialization and Training Diagnostics
+# Lab 03 - 初始化与训练诊断
 
-## Objective
+## 课程目标
 
-不再只看 loss，而是通过 logits、激活、梯度和参数更新比率判断训练是否健康。
+不再只盯着 Loss 曲线盲猜，而是用数值体检工具直接观察神经网络内部的 **初始 logits、tanh 激活分布与饱和率、逐层梯度标准差、参数更新/数据比率（update-to-data ratio）**，理解 Kaiming 初始化为何有效。
 
-## Before Coding
+## 学习材料
 
-按 [自学讲义](slides.md)（[浏览器版](slides.html)）分阶段进行，不需要先读推导：
+- 课程讲义：[slides.md](slides.md)
+- 完整可运行代码：[lab03_diagnostics.py](lab03_diagnostics.py)
+- 自动测试套件：[check_lab03_diagnostics.py](check_lab03_diagnostics.py)
 
-1. 先读[诊断直觉](slides.md#intuition)，理解 logits、激活、梯度和更新分别回答什么。
-2. 进入[实现诊断工具](slides.md#implementation)，依次完成 TODO 1–6 和对应检查。
-3. 进入[受控实验](slides.md#training)，先预测三组初始化，再用同一 seed 测量。
-4. 实验后按需阅读[公式推导](slides.md#derivations)。
-
-先在 `notes.md` 写预测，再记录测量结果；不要先扫超参数，也不要求读懂方差证明后才开始 TODO 1。
-
-## Student File
-
-`lab03_diagnostics.py`
-
-实现：
-
-1. `recommended_weight_std`
-2. `tensor_statistics`
-3. `tanh_saturation_fraction`
-4. `gradient_statistics`
-5. `update_to_data_ratio`
-6. `save_distribution_plot`
-
-## Staged Checks
+## 一键运行
 
 ```bash
-uv run pytest -q 02-makemore/03-diagnostics/check_lab03_diagnostics.py -k weight_std
-uv run pytest -q 02-makemore/03-diagnostics/check_lab03_diagnostics.py -k 'tensor or saturation'
-uv run pytest -q 02-makemore/03-diagnostics/check_lab03_diagnostics.py -k 'gradient or update'
+# 1. 运行三组初始化（Naive vs Kaiming vs Tiny）对比演示，并生成激活分布图
+uv run python 02-makemore/03-diagnostics/lab03_diagnostics.py
+
+# 2. 运行全部单元测试
 uv run pytest -q 02-makemore/03-diagnostics/check_lab03_diagnostics.py
 ```
 
-## Required Experiment
+运行演示后，会在 `02-makemore/03-diagnostics/artifacts/init_comparison.png` 生成三种初始化的 `tanh` 激活分布叠加直方图。
 
-对同一个 MLP 比较三组初始化：
+## 代码核心结构（`lab03_diagnostics.py`）
 
-| Variant | Hidden weight scale | Output weight scale |
-|---|---:|---:|
-| Bad | `1.0` | `1.0` |
-| Controlled | `5/3 / sqrt(fan_in)` | `0.01` |
-| Too small | `0.01 / sqrt(fan_in)` | `0.001` |
-
-每组保存：
-
-- step 0 的 logits 分布
-- tanh 激活分布和饱和比例
-- 训练中期的参数梯度标准差
-- 每层 update/data ratio
-- train/dev loss 曲线
-
-## Definition of Done
-
-- [ ] 全部 Lab 03 checks 通过。
-- [ ] 三组实验只改变初始化。
-- [ ] 能根据图判断饱和、梯度过小和更新过大。
-- [ ] 在笔记中写出“loss 正常下降但训练仍不健康”的一个例子。
-
+1. **【重点环节 1/6】`recommended_weight_std`**：按 `gain / sqrt(fan_in)` 计算 Kaiming 初始化标准差。
+2. **【重点环节 2/6】`tensor_statistics`**：脱离计算图计算均值、总体标准差（`unbiased=False`）、极值与零占比。
+3. **【重点环节 3/6】`tanh_saturation_fraction`**：统计 `|h| > 0.97` 的饱和神经元比例。
+4. **【重点环节 4/6】`gradient_statistics`**：汇总逐层参数梯度统计，遇到 `grad is None` 立即报错。
+5. **【重点环节 5/6】`update_to_data_ratio`**：计算 $\log_{10}(\text{std}(\text{lr}\cdot g) / (\text{std}(W)+\varepsilon))$，判断是否接近 `-3.0` 健康区。
+6. **【重点环节 6/6】`save_distribution_plot`**：基于无头 `FigureCanvasAgg` 保存多组张量的叠加密度直方图。

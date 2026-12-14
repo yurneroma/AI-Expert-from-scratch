@@ -1,43 +1,68 @@
-# 02 · Makemore
+# 02 · Makemore 课程进度与教学大纲
 
-先修：micrograd 已完成。目标：掌握 tensor、next-token prediction、NLL、数据划分和 mini-batch 训练，接上 Transformer。
+- **先修要求**：已完成 `01-micrograd`，理解标量计算图与反向传播直觉。
+- **课程目标**：掌握 Tensor 运算、Next-Token Prediction、NLL / 交叉熵、数据集划分、初始化与激活诊断、BatchNorm、手写 Tensor 反向传播以及层级上下文建模，顺利衔接 `03-transformer`。
+- **统一节奏**：每讲遵循 **阅读讲义（`slides.html` / `slides.md`）→ 运行完整实验脚本 → 通过全部 pytest 校验 → 在 `notes.md` 记录结果与分析**。
 
-预算：W1-2（2026-09-08 至 09-21），约 32 小时任务 + 8 小时缓冲。每次按本表选一个 Lab，在该目录内完成阅读、实现、校验和记录。只更新本表状态和完成日期。
+## 7 讲课程表
 
-所有讲义统一采用“直觉 → 实现 → 训练/实验 → 公式推导”的顺序。不要先通读公式；每完成一个 TODO 就运行对应检查，推导可在实验后选读。
-
-| 周 / 预算 | Lab | 阅读 | 验收产出 | 状态 / 完成日期 |
+| 讲次 | 主题 | 讲义 | 核心内容与验收标准 | 状态 / 完成日期 |
 |---|---|---|---|---|
-| W1 · 10h | [01 · Bigram](01-bigram/README.md) | [自学讲义](01-bigram/self-study.md) | 边界 token、计数/神经 bigram、NLL 与采样；全部公开检查 | 下一步 / — |
-| W1-2 · 12h | [02 · Context MLP](02-mlp/README.md) | [自学讲义](02-mlp/slides.md) | word split、embedding、训练/验证与采样；全部公开检查 | 待做 / — |
-| W2 · 8h | [03 · 训练诊断](03-diagnostics/README.md) | [自学讲义](03-diagnostics/slides.md) | 初始化对照、饱和比例、梯度和更新统计；全部公开检查 | 待做 / — |
-| W2 · 2h | [07 · 结课小结](07-capstone/README.md) | [slides](07-capstone/slides.md) · 回看 Lab 01-03 的图和 notes | 同一 split 下的 Bigram/MLP 对照表；口头解释训练闭环 | 待做 / — |
-| 选修 · 6-8h | [04 · BatchNorm](04-batchnorm/README.md) | [自学讲义](04-batchnorm/slides.md) | train/eval 和 running statistics；全部公开检查 | 选修 / — |
-| 选修 · 8-12h | [05 · Tensor Backprop](05-backprop/README.md) | [自学讲义](05-backprop/slides.md) | 完整 tensor 梯度与 autograd 对齐；全部公开检查 | 选修 / — |
-| 选修 · 8-12h | [06 · WaveNet](06-wavenet/README.md) | [自学讲义](06-wavenet/slides.md) | 层级 receptive field；依赖 Lab 04；全部公开检查 | 选修 / — |
+| Lecture 01 | [01 · Bigram](01-bigram/README.md) | [slides.md](01-bigram/slides.md) · [slides.html](01-bigram/slides.html) | 词表与边界 token、计数 Bigram、神经 Bigram、NLL 与采样 | 待做 / — |
+| Lecture 02 | [02 · Context MLP](02-mlp/README.md) | [slides.md](02-mlp/slides.md) · [slides.html](02-mlp/slides.html) | 按词划分 train/dev/test、字符 Embedding、固定上下文 MLP 与训练评估 | 待做 / — |
+| Lecture 03 | [03 · 训练诊断](03-diagnostics/README.md) | [slides.md](03-diagnostics/slides.md) · [slides.html](03-diagnostics/slides.html) | 初始 logits 尺度、Kaiming 初始化、tanh 饱和率、梯度与更新比率 | 待做 / — |
+| Lecture 04 | [04 · BatchNorm](04-batchnorm/README.md) | [slides.md](04-batchnorm/slides.md) · [slides.html](04-batchnorm/slides.html) | BatchNorm 前向传播、可学习缩放偏移、train/eval 切换与 running stats | 待做 / — |
+| Lecture 05 | [05 · Tensor Backprop](05-backprop/README.md) | [slides.md](05-backprop/slides.md) · [slides.html](05-backprop/slides.html) | 手写交叉熵、BatchNorm、线性层与 Embedding 反向传播，与 autograd 对齐 | 待做 / — |
+| Lecture 06 | [06 · WaveNet](06-wavenet/README.md) | [slides.md](06-wavenet/slides.md) · [slides.html](06-wavenet/slides.html) | 分层两两合并（FlattenConsecutive）、扩展上下文感受野与模块化训练 | 待做 / — |
+| Lecture 07 | [07 · 结课对比](07-capstone/README.md) | [slides.md](07-capstone/slides.md) · [slides.html](07-capstone/slides.html) | 同一数据划分下的多模型横向比较、参数效率分析与训练闭环复盘 | 待做 / — |
 
-选修保留原编号，方便回看既有练习。Lab 03 后只需额外口头推导 `softmax + CE`、一次 affine backward 和 embedding 重复 index 的梯度累加；完整 BN backward 可以延后。
+## 各讲命令速查
 
-## 开始第一份作业
-
-环境沿用根目录 `pyproject.toml`；从仓库根目录执行：
+所有命令均从仓库根目录执行（沿用根目录 `pyproject.toml` 环境）。开始前先确认课程脚手架健康：
 
 ```bash
 uv run pytest -q 02-makemore/check_scaffold.py
-uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py -k vocab
 ```
 
-第二条目前应在 TODO 1 失败。依次完成同目录的 `lab01_bigram.py`，随后运行全部公开检查和实验：
+### Lecture 01 · 计数与神经 Bigram
+- 讲义：[01-bigram/slides.md](01-bigram/slides.md) · [01-bigram/slides.html](01-bigram/slides.html)
+- 运行实验：`uv run python 02-makemore/01-bigram/lab01_bigram.py`
+- 校验测试：`uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py`
 
-```bash
-uv run pytest -q 02-makemore/01-bigram/check_lab01_bigram.py
-uv run python 02-makemore/01-bigram/run_lab01.py
-```
+### Lecture 02 · 固定上下文与 Character MLP
+- 讲义：[02-mlp/slides.md](02-mlp/slides.md) · [02-mlp/slides.html](02-mlp/slides.html)
+- 运行实验：`uv run python 02-makemore/02-mlp/lab02_mlp.py`
+- 校验测试：`uv run pytest -q 02-makemore/02-mlp/check_lab02_mlp.py`
 
-实验输出进入 `01-bigram/artifacts/metrics.json`，结果写进 [notes](01-bigram/notes.md)。完整数据在 `data/names.txt`；新环境可运行 `uv run python 02-makemore/scripts/download_names.py`，离线练习使用 `data/names_small.txt`。
+### Lecture 03 · 初始化与训练诊断
+- 讲义：[03-diagnostics/slides.md](03-diagnostics/slides.md) · [03-diagnostics/slides.html](03-diagnostics/slides.html)
+- 运行实验：`uv run python 02-makemore/03-diagnostics/lab03_diagnostics.py`
+- 校验测试：`uv run pytest -q 02-makemore/03-diagnostics/check_lab03_diagnostics.py`
 
-所有 `check_*.py` 必须显式指定，根目录默认 `pytest` 不代表这些作业已通过。选修 Lab 的 TODO 失败不影响必修验收。
+### Lecture 04 · BatchNorm 与 train/eval 状态
+- 讲义：[04-batchnorm/slides.md](04-batchnorm/slides.md) · [04-batchnorm/slides.html](04-batchnorm/slides.html)
+- 运行实验：`uv run python 02-makemore/04-batchnorm/lab04_batchnorm.py`
+- 校验测试：`uv run pytest -q 02-makemore/04-batchnorm/check_lab04_batchnorm.py`
 
-完成标准：必修检查通过；能解释每层 shape 和 NLL；在同一 word split 下比较 Bigram 与 MLP 的 dev loss；能过拟合小 batch，能排查梯度未清零或 tanh 饱和。性能结论以自己的测量为准，单次未超过 baseline 时先排查和解释。
+### Lecture 05 · 手写 Tensor 反向传播
+- 讲义：[05-backprop/slides.md](05-backprop/slides.md) · [05-backprop/slides.html](05-backprop/slides.html)
+- 运行实验：`uv run python 02-makemore/05-backprop/lab05_backprop.py`
+- 校验测试：`uv run pytest -q 02-makemore/05-backprop/check_lab05_backprop.py`
 
-完成后提交本 Lab 代码、notes 和实验摘要，更新本表，再进入 [03 · Transformer](../03-transformer/schedule.md)。
+### Lecture 06 · 分层上下文与 WaveNet
+- 讲义：[06-wavenet/slides.md](06-wavenet/slides.md) · [06-wavenet/slides.html](06-wavenet/slides.html)
+- 运行实验：`uv run python 02-makemore/06-wavenet/lab06_wavenet.py`
+- 校验测试：`uv run pytest -q 02-makemore/06-wavenet/check_lab06_wavenet.py`
+
+### Lecture 07 · 同口径模型比较与结课小结
+- 讲义：[07-capstone/slides.md](07-capstone/slides.md) · [07-capstone/slides.html](07-capstone/slides.html)
+- 运行实验：`uv run python 02-makemore/07-capstone/lab07_capstone.py`
+- 校验测试：`uv run pytest -q 02-makemore/07-capstone/check_lab07_capstone.py`
+
+## 结课标准
+
+1. 全部 7 讲的 `check_lab0X_*.py` 与 `check_scaffold.py` 均通过。
+2. 能够清晰解释每层张量 shape、交叉熵（NLL）含义、初始化与 tanh 饱和诊断、BatchNorm 的 train/eval 差异以及层级感受野的构造。
+3. 在同一 word split 下完成 Bigram、MLP 与 WaveNet 的验证集 NLL 对比，并将结果与思考写入各讲 `notes.md`。
+
+完成后进入下一课程：[03 · Transformer](../03-transformer/schedule.md)。
